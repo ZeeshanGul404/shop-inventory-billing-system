@@ -4,6 +4,8 @@ Inventory, billing, printable receipts and an **udhaar khata** for small
 Pakistani shops — built for kiryana / general stores that still track stock
 and customer credit in notebooks.
 
+**Live demo:** https://shop-inventory-billing-system.vercel.app
+
 > 📸 **Screenshots:** coming soon — add dashboard and billing screenshots here
 > after deploying (tip: `docs/screenshot-dashboard.png`).
 
