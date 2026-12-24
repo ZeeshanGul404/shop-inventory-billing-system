@@ -211,3 +211,7 @@ create policy "own profile" on public.profiles
 
 grant execute on function public.complete_sale(uuid, uuid, jsonb, numeric, text, numeric, text)
   to anon, authenticated;
+
+-- Newer Supabase projects do not auto-grant table access to the Data API
+-- roles, so grant it explicitly for the demo tables (profiles excluded).
+grant select, insert, update, delete on public.shops, public.products, public.customers, public.sales, public.sale_items, public.udhaar_payments to anon, authenticated;
