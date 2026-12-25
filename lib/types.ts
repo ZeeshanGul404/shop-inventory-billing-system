@@ -50,6 +50,7 @@ export interface Sale {
   cashReceived: number | null;
   changeGiven: number | null;
   soldBy: Role;
+  clientRef?: string | null; // idempotency key of the checkout attempt
 }
 
 export interface UdhaarPayment {
@@ -58,6 +59,7 @@ export interface UdhaarPayment {
   amount: number;
   note: string;
   createdAt: string;
+  clientRef?: string | null; // idempotency key of the payment attempt
 }
 
 export interface ShopState {
