@@ -55,7 +55,10 @@ shop is pre-loaded with demo data: 15 kiryana products with PKR prices,
 2. In your project, open **SQL Editor → New query**, paste the contents of
    [`supabase/schema.sql`](supabase/schema.sql) and click **Run**.
    (Creates tables, Row Level Security policies, and the `complete_sale`
-   function.)
+   + `record_payment` functions.)
+   Already have an older database? Run
+   [`supabase/migration-famous-bugs.sql`](supabase/migration-famous-bugs.sql)
+   instead — once, before deploying the updated app.
 3. New query again: paste [`supabase/seed.sql`](supabase/seed.sql) and **Run**.
    (Inserts the demo shop, 15 products, 5 customers and past sales.)
 4. Go to **Project Settings → API** and copy the **Project URL** and the
@@ -99,7 +102,8 @@ components/     Dashboard, Billing, Products, Customers, SalesHistory,
                 Reports, Receipt, ShopApp (shell + tabs)
 lib/            types, demo data, formatting helpers, Supabase client,
                 ShopContext (data layer: demo localStorage OR Supabase)
-supabase/       schema.sql (tables, RLS, complete_sale RPC), seed.sql
+supabase/       schema.sql (tables, RLS, RPCs), seed.sql,
+                migration-famous-bugs.sql (upgrade an existing DB)
 ```
 
 ## Roadmap / next steps
