@@ -21,7 +21,17 @@ import {
   type ReactNode,
 } from "react";
 import { demoState } from "./demo-data";
-import { customerBalance, newId, rs } from "./format";
+import {
+  byName,
+  customerBalance,
+  MAX_AMOUNT,
+  MAX_PRICE,
+  MAX_STOCK,
+  newId,
+  phoneError,
+  roundMoney,
+  rs,
+} from "./format";
 import { getSupabase, supabaseConfigured } from "./supabase";
 import type {
   CartLine,
@@ -46,6 +56,7 @@ export interface ShopContextValue {
   connected: boolean;
   loading: boolean;
   syncError: string | null;
+  clearSyncError: () => void;
   saveProduct: (product: Product) => Promise<void>;
   deleteProduct: (id: string) => Promise<void>;
   addCustomer: (name: string, phone: string) => Promise<Customer>;
@@ -216,14 +227,27 @@ export function ShopProvider({ children }: { children: ReactNode }) {
         } catch (err) {
           setSyncError(
             "Supabase connection problem: " +
-              (err instanceof Error ? err.message : String(err)) +
-              " — showing demo data for now."
+              (err instanceof Error ? err.message : String(err))
           );
         }
       } else {
         try {
           const saved = window.localStorage.getItem(STORAGE_KEY);
-          if (saved) setState(JSON.parse(saved) as ShopState);
+          if (saved) {
+            const parsed = JSON.parse(saved) as ShopState;
+            // Only trust saved data with the expected shape; an old or
+            // corrupt save would otherwise crash the whole app.
+            if (
+              parsed &&
+              parsed.shop &&
+              Array.isArray(parsed.products) &&
+              Array.isArray(parsed.customers) &&
+              Array.isArray(parsed.sales) &&
+              Array.isArray(parsed.payments)
+            ) {
+              setState(parsed);
+            }
+          }
         } catch {
           // Corrupt saved data: keep the fresh demo seed.
         }
@@ -258,14 +282,57 @@ export function ShopProvider({ children }: { children: ReactNode }) {
   );
 
   const saveProduct = useCallback(
-    async (product: Product) => {
-      if (!product.name.trim()) throw new Error("Product name is required.");
+    async (rawProduct: Product) => {
+      const product: Product = {
+        ...rawProduct,
+        name: rawProduct.name.trim(),
+        category: rawProduct.category.trim() || "General",
+        unit: rawProduct.unit.trim() || "piece",
+        costPrice: roundMoney(rawProduct.costPrice),
+        salePrice: roundMoney(rawProduct.salePrice),
+        stock: Math.floor(rawProduct.stock),
+        lowStockLimit: Math.floor(rawProduct.lowStockLimit),
+      };
+      if (!product.name) throw new Error("Product name is required.");
+      if (!Number.isFinite(product.salePrice) || product.salePrice <= 0) {
+        throw new Error("Sale price must be more than Rs. 0.");
+      }
+      if (!Number.isFinite(product.costPrice) || product.costPrice < 0) {
+        throw new Error("Cost price cannot be negative.");
+      }
+      if (!Number.isFinite(product.stock) || product.stock < 0) {
+        throw new Error("Stock cannot be negative.");
+      }
+      if (!Number.isFinite(product.lowStockLimit) || product.lowStockLimit < 0) {
+        throw new Error("Low-stock limit cannot be negative.");
+      }
+      if (product.costPrice > MAX_PRICE || product.salePrice > MAX_PRICE) {
+        throw new Error(`Price cannot be more than ${rs(MAX_PRICE)}.`);
+      }
+      if (product.stock > MAX_STOCK || product.lowStockLimit > MAX_STOCK) {
+        throw new Error(
+          `Stock cannot be more than ${MAX_STOCK.toLocaleString("en-PK")}.`
+        );
+      }
+      const duplicate = state.products.find(
+        (p) =>
+          p.id !== product.id &&
+          p.name.trim().toLowerCase() === product.name.toLowerCase()
+      );
+      if (duplicate) {
+        throw new Error(
+          `A product named "${duplicate.name}" already exists. Edit that one instead of adding a duplicate.`
+        );
+      }
       const isNew = !state.products.some((p) => p.id === product.id);
       setState((prev) => ({
         ...prev,
-        products: isNew
+        // Keep the list name-sorted so a new/renamed product appears in
+        // its proper place immediately, without a refresh.
+        products: (isNew
           ? [...prev.products, product]
-          : prev.products.map((p) => (p.id === product.id ? product : p)),
+          : prev.products.map((p) => (p.id === product.id ? product : p))
+        ).sort(byName),
       }));
 
       if (mode === "supabase") {
@@ -293,9 +360,9 @@ export function ShopProvider({ children }: { children: ReactNode }) {
           // Swap the temporary local id for the real database id.
           setState((prev) => ({
             ...prev,
-            products: prev.products.map((p) =>
-              p.id === product.id ? mapProduct(data) : p
-            ),
+            products: prev.products
+              .map((p) => (p.id === product.id ? mapProduct(data) : p))
+              .sort(byName),
           }));
         } else {
           const { error } = await supabase
@@ -337,6 +404,17 @@ export function ShopProvider({ children }: { children: ReactNode }) {
   const addCustomer = useCallback(
     async (name: string, phone: string): Promise<Customer> => {
       if (!name.trim()) throw new Error("Customer name is required.");
+      const duplicate = state.customers.find(
+        (c) => c.name.trim().toLowerCase() === name.trim().toLowerCase()
+      );
+      if (duplicate) {
+        throw new Error(
+          `A customer named "${duplicate.name}" already exists in the khata. Use that entry, or add a distinguishing detail to the name (e.g. "${duplicate.name} - Street 2").`
+        );
+      }
+      phone = phone.trim();
+      const badPhone = phoneError(phone);
+      if (badPhone) throw new Error(badPhone);
       let customer: Customer = { id: newId("c"), name: name.trim(), phone };
       if (mode === "supabase") {
         const { data, error } = await getSupabase()!
@@ -355,11 +433,14 @@ export function ShopProvider({ children }: { children: ReactNode }) {
           };
         }
       }
-      setState((prev) => ({ ...prev, customers: [...prev.customers, customer] }));
+      setState((prev) => ({
+        ...prev,
+        customers: [...prev.customers, customer].sort(byName),
+      }));
       setSyncError(null);
       return customer;
     },
-    [mode, state.shop.id, reportError]
+    [mode, state.customers, state.shop.id, reportError]
   );
 
   const recordPayment = useCallback(
@@ -368,12 +449,16 @@ export function ShopProvider({ children }: { children: ReactNode }) {
       // actually owes, so balances can't go negative.
       const customer = state.customers.find((c) => c.id === customerId);
       if (!customer) throw new Error("Customer not found.");
+      amount = roundMoney(amount);
       if (!(amount > 0)) throw new Error("Enter a payment amount above Rs. 0.");
+      if (!Number.isFinite(amount) || amount > MAX_AMOUNT) {
+        throw new Error(`Payment cannot be more than ${rs(MAX_AMOUNT)}.`);
+      }
       const balance = customerBalance(customer, state.sales, state.payments);
       if (balance <= 0) {
         throw new Error(`${customer.name} has no udhaar balance to pay.`);
       }
-      if (amount > balance) {
+      if (amount > balance + 0.001) {
         throw new Error(
           `Payment is more than the udhaar balance. ${customer.name} owes ${rs(balance)}.`
         );
@@ -412,12 +497,49 @@ export function ShopProvider({ children }: { children: ReactNode }) {
       customer: Customer | null;
       cashReceived: number | null;
     }): Promise<Sale | null> => {
-      const subtotal = input.cart.reduce(
-        (sum, line) => sum + line.product.salePrice * line.quantity,
-        0
+      if (input.cart.length === 0) {
+        throw new Error("Add at least one product to the bill.");
+      }
+      if (
+        input.cart.some(
+          (line) => !Number.isInteger(line.quantity) || line.quantity <= 0
+        )
+      ) {
+        throw new Error("Cart quantities must be whole numbers above 0.");
+      }
+      if (input.paymentType === "udhaar" && !input.customer) {
+        throw new Error("Select a customer for udhaar.");
+      }
+      if (!Number.isFinite(input.discount) || input.discount > MAX_AMOUNT) {
+        throw new Error(`Discount cannot be more than ${rs(MAX_AMOUNT)}.`);
+      }
+      if (
+        input.cashReceived != null &&
+        (!Number.isFinite(input.cashReceived) ||
+          input.cashReceived > MAX_AMOUNT)
+      ) {
+        throw new Error(`Cash received cannot be more than ${rs(MAX_AMOUNT)}.`);
+      }
+      const subtotal = roundMoney(
+        input.cart.reduce(
+          (sum, line) => sum + line.product.salePrice * line.quantity,
+          0
+        )
       );
-      const discount = Math.min(Math.max(0, input.discount), subtotal);
-      const total = subtotal - discount;
+      const discount = roundMoney(
+        Math.min(Math.max(0, input.discount), subtotal)
+      );
+      const total = roundMoney(subtotal - discount);
+      if (input.paymentType === "cash") {
+        if (input.cashReceived == null || Number.isNaN(input.cashReceived)) {
+          throw new Error(
+            `Enter the cash received (total is ${rs(total)}).`
+          );
+        }
+        if (input.cashReceived < total - 0.001) {
+          throw new Error("Cash received is less than the total.");
+        }
+      }
       const sale: Sale = {
         id: newId("s"),
         createdAt: new Date().toISOString(),
@@ -438,7 +560,7 @@ export function ShopProvider({ children }: { children: ReactNode }) {
         cashReceived: input.cashReceived,
         changeGiven:
           input.cashReceived != null
-            ? Math.max(0, input.cashReceived - total)
+            ? roundMoney(Math.max(0, input.cashReceived - total))
             : null,
         soldBy: role,
       };
@@ -506,6 +628,7 @@ export function ShopProvider({ children }: { children: ReactNode }) {
         connected,
         loading,
         syncError,
+        clearSyncError: () => setSyncError(null),
         saveProduct,
         deleteProduct,
         addCustomer,
