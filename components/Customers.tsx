@@ -2,8 +2,19 @@
 
 // Customers & Udhaar Khata: who owes what, their history, record payments.
 
-import { useState } from "react";
-import { byName, customerBalance, formatDate, MAX_AMOUNT, phoneError, rs } from "@/lib/format";
+import { useRef, useState } from "react";
+import {
+  byName,
+  customerBalance,
+  formatDate,
+  matchesSearch,
+  MAX_AMOUNT,
+  MAX_NAME_LENGTH,
+  MAX_NOTE_LENGTH,
+  newClientRef,
+  phoneError,
+  rs,
+} from "@/lib/format";
 import { useShop } from "@/lib/ShopContext";
 import type { Customer } from "@/lib/types";
 
@@ -20,14 +31,11 @@ export default function Customers() {
   const [addingCustomer, setAddingCustomer] = useState(false);
   const [recordingPayment, setRecordingPayment] = useState(false);
 
-  const query = search.trim().toLowerCase();
   const visibleCustomers = state.customers
-    .filter(
-      (c) =>
-        c.name.toLowerCase().includes(query) ||
-        c.phone.toLowerCase().includes(query)
-    )
+    .filter((c) => matchesSearch(c.name, search) || matchesSearch(c.phone, search))
     .sort(byName);
+  // Idempotency key for the current payment attempt (retry-safe).
+  const paymentRef = useRef<string | null>(null);
 
   const selectedBalance = selected
     ? customerBalance(selected, state.sales, state.payments)
@@ -40,6 +48,11 @@ export default function Customers() {
     e.preventDefault();
     if (addingCustomer) return;
     if (!name.trim()) return setFormError("Customer name is required.");
+    if (name.trim().length > MAX_NAME_LENGTH) {
+      return setFormError(
+        `Customer name is too long (${MAX_NAME_LENGTH} characters maximum). Shorten it and try again.`
+      );
+    }
     const badPhone = phoneError(phone);
     if (badPhone) return setFormError(badPhone);
     setFormError(null);
@@ -73,10 +86,17 @@ export default function Customers() {
         `Payment is more than the udhaar balance. ${selected.name} owes ${rs(selectedBalance)}.`
       );
     }
+    if (payNote.trim().length > MAX_NOTE_LENGTH) {
+      return setPayError(
+        `Note is too long (${MAX_NOTE_LENGTH} characters maximum). Shorten it and try again.`
+      );
+    }
     setPayError(null);
     setRecordingPayment(true);
     try {
-      await recordPayment(selected.id, amount, payNote.trim());
+      if (!paymentRef.current) paymentRef.current = newClientRef();
+      await recordPayment(selected.id, amount, payNote.trim(), paymentRef.current);
+      paymentRef.current = null;
       setPayAmount("");
       setPayNote("");
     } catch (err) {
@@ -126,6 +146,7 @@ export default function Customers() {
               required
               placeholder="Customer name"
               autoComplete="name"
+              maxLength={MAX_NAME_LENGTH + 1}
               value={name}
               onChange={(e) => {
                 setName(e.target.value);
@@ -177,24 +198,26 @@ export default function Customers() {
                 <li key={c.id}>
                   <button
                     onClick={() => {
+                      paymentRef.current = null;
                       setSelected(c);
                       setPayError(null);
                     }}
-                    className={`flex w-full items-center justify-between px-4 py-3 text-left text-sm hover:bg-slate-50 ${
+                    className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm hover:bg-slate-50 ${
                       selected?.id === c.id ? "bg-brand-50" : ""
                     }`}
                   >
-                    <span>
-                      <span className="block font-medium">{c.name}</span>
-                      <span className="block text-xs text-slate-400">{c.phone}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block break-words font-medium">{c.name}</span>
+                      <span className="block break-words text-xs text-slate-400">{c.phone}</span>
                     </span>
                     <span
                       className={
-                        balance > 0
+                        "shrink-0 " +
+                        (balance > 0
                           ? "rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-700"
                           : balance < 0
                             ? "rounded-full bg-red-100 px-2 py-0.5 font-semibold text-red-700"
-                            : "rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-700"
+                            : "rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-700")
                       }
                     >
                       {balance > 0
@@ -225,7 +248,7 @@ export default function Customers() {
           </p>
         ) : (
           <>
-            <h2 className="font-bold text-slate-900">{selected.name}</h2>
+            <h2 className="break-words font-bold text-slate-900">{selected.name}</h2>
             <p className="text-sm text-slate-500">{selected.phone}</p>
             <p className="mt-2 text-lg font-bold">
               Balance: {rs(selectedBalance)}
@@ -251,6 +274,7 @@ export default function Customers() {
                   placeholder="Payment amount (Rs.)"
                   value={payAmount}
                   onChange={(e) => {
+                    paymentRef.current = null;
                     setPayAmount(e.target.value);
                     setPayError(null);
                   }}
@@ -263,8 +287,9 @@ export default function Customers() {
                 </span>
                 <input
                   placeholder="Note (optional)"
+                  maxLength={MAX_NOTE_LENGTH + 1}
                   value={payNote}
-                  onChange={(e) => setPayNote(e.target.value)}
+                  onChange={(e) => { paymentRef.current = null; setPayNote(e.target.value); }}
                   className={`${inputClass} w-full`}
                 />
               </label>
@@ -285,8 +310,8 @@ export default function Customers() {
             ) : (
               <ul className="mt-2 divide-y divide-slate-100 text-sm">
                 {history.map((entry) => (
-                  <li key={entry.id} className="flex items-center justify-between py-2">
-                    <span>
+                  <li key={entry.id} className="flex items-center justify-between gap-3 py-2">
+                    <span className="min-w-0 flex-1 break-words">
                       {entry.label}
                       <span className="block text-xs text-slate-400">
                         {formatDate(entry.date)}

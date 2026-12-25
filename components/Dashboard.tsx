@@ -55,8 +55,8 @@ export default function Dashboard() {
           ) : (
             <ul className="mt-3 divide-y divide-slate-100">
               {lowStock.map((p) => (
-                <li key={p.id} className="flex items-center justify-between py-2 text-sm">
-                  <span>{p.name}</span>
+                <li key={p.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                  <span className="min-w-0 flex-1 break-words">{p.name}</span>
                   <span
                     className={
                       p.stock === 0
@@ -81,8 +81,8 @@ export default function Dashboard() {
           ) : (
             <ul className="mt-3 divide-y divide-slate-100">
               {[...state.sales].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)).slice(0, 6).map((s) => (
-                <li key={s.id} className="flex items-center justify-between py-2 text-sm">
-                  <span>
+                <li key={s.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                  <span className="min-w-0 flex-1 break-words">
                     {s.items.map((i) => i.productName).join(", ")}
                     <span className="block text-xs text-slate-400">
                       {formatDate(s.createdAt)} · {s.paymentType}

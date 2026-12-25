@@ -1,7 +1,18 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { byName, MAX_PRICE, MAX_STOCK, newId, pluralUnit, rs } from "@/lib/format";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  byName,
+  matchesSearch,
+  MAX_NAME_LENGTH,
+  MAX_PRICE,
+  MAX_STOCK,
+  moneyInputValue,
+  newId,
+  normalizeSearch,
+  pluralUnit,
+  rs,
+} from "@/lib/format";
 import { useShop } from "@/lib/ShopContext";
 import type { Product } from "@/lib/types";
 
@@ -31,20 +42,42 @@ export default function Products() {
     [state.products]
   );
 
-  const query = search.trim().toLowerCase();
   const visible = state.products
     .filter(
       (p) =>
         (category === "All" || p.category === category) &&
-        p.name.toLowerCase().includes(query)
+        matchesSearch(p.name, search)
     )
     .sort(byName);
 
-  // Close the product form with Escape.
+  // Modal behaviour: focus moves into the dialog on open, Tab cycles
+  // inside it, Escape closes.
+  const formRef = useRef<HTMLFormElement>(null);
   useEffect(() => {
     if (!showForm) return;
+    const form = formRef.current;
+    const focusables = () =>
+      Array.from(
+        form?.querySelectorAll<HTMLElement>(
+          'input, select, button:not([disabled])'
+        ) ?? []
+      );
+    focusables()[0]?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setShowForm(false);
+      if (e.key === "Tab") {
+        const items = focusables();
+        if (items.length === 0) return;
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -62,8 +95,9 @@ export default function Products() {
     setForm({
       name: p.name,
       category: p.category,
-      costPrice: String(p.costPrice),
-      salePrice: String(p.salePrice),
+      // Round float32 DB values (33.33000183) to clean 2dp for editing.
+      costPrice: moneyInputValue(p.costPrice),
+      salePrice: moneyInputValue(p.salePrice),
       stock: String(p.stock),
       unit: p.unit,
       lowStockLimit: String(p.lowStockLimit),
@@ -76,6 +110,16 @@ export default function Products() {
     e.preventDefault();
     if (saving) return;
     if (!form.name.trim()) return setFormError("Product name is required.");
+    if (form.name.trim().length > MAX_NAME_LENGTH) {
+      return setFormError(
+        `Product name is too long (${MAX_NAME_LENGTH} characters maximum). Shorten it and try again.`
+      );
+    }
+    if (form.category.trim().length > MAX_NAME_LENGTH) {
+      return setFormError(
+        `Category is too long (${MAX_NAME_LENGTH} characters maximum).`
+      );
+    }
     if (!(Number(form.salePrice) > 0)) {
       return setFormError("Sale price must be more than Rs. 0.");
     }
@@ -93,7 +137,7 @@ export default function Products() {
     const duplicate = state.products.find(
       (p) =>
         p.id !== editing?.id &&
-        p.name.trim().toLowerCase() === form.name.trim().toLowerCase()
+        normalizeSearch(p.name) === normalizeSearch(form.name)
     );
     if (duplicate) {
       return setFormError(
@@ -103,16 +147,21 @@ export default function Products() {
     setFormError(null);
     setSaving(true);
     try {
-      await saveProduct({
-        id: editing?.id ?? newId("p"),
-        name: form.name.trim(),
-        category: form.category.trim() || "General",
-        costPrice: Number(form.costPrice) || 0,
-        salePrice: Number(form.salePrice) || 0,
-        stock: Math.max(0, Math.floor(Number(form.stock) || 0)),
-        unit: form.unit,
-        lowStockLimit: Math.max(0, Math.floor(Number(form.lowStockLimit) || 0)),
-      });
+      await saveProduct(
+        {
+          id: editing?.id ?? newId("p"),
+          name: form.name.trim(),
+          category: form.category.trim() || "General",
+          costPrice: Number(form.costPrice) || 0,
+          salePrice: Number(form.salePrice) || 0,
+          stock: Math.max(0, Math.floor(Number(form.stock) || 0)),
+          unit: form.unit,
+          lowStockLimit: Math.max(0, Math.floor(Number(form.lowStockLimit) || 0)),
+        },
+        // Stock the form opened with: edits apply as a delta against
+        // fresh DB stock, never overwriting sales made meanwhile.
+        editing?.stock
+      );
       setShowForm(false);
     } catch (err) {
       // Keep the form open with the typed values so nothing is lost.
@@ -178,7 +227,7 @@ export default function Products() {
           <tbody className="divide-y divide-slate-100">
             {visible.map((p) => (
               <tr key={p.id}>
-                <td className="px-4 py-3 font-medium">{p.name}</td>
+                <td className="max-w-56 break-words px-4 py-3 font-medium">{p.name}</td>
                 <td className="px-4 py-3 text-slate-500">{p.category}</td>
                 {isAdmin && <td className="px-4 py-3">{rs(p.costPrice)}</td>}
                 <td className="px-4 py-3">{rs(p.salePrice)}</td>
@@ -241,11 +290,12 @@ export default function Products() {
           }}
         >
           <form
+            ref={formRef}
             onSubmit={submit}
             role="dialog"
             aria-modal="true"
             aria-label={editing ? "Edit product" : "Add product"}
-            className="w-full max-w-md space-y-3 rounded-2xl bg-white p-6 shadow-xl"
+            className="max-h-[90vh] w-full max-w-md space-y-3 overflow-y-auto rounded-2xl bg-white p-6 shadow-xl"
           >
             <h2 className="text-lg font-bold">
               {editing ? "Edit product" : "Add product"}
@@ -257,6 +307,7 @@ export default function Products() {
               <input
                 required
                 placeholder="Product name"
+                maxLength={MAX_NAME_LENGTH + 1}
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                 className={inputClass}
@@ -269,6 +320,7 @@ export default function Products() {
                 </span>
                 <input
                   placeholder="Category"
+                  maxLength={MAX_NAME_LENGTH + 1}
                   value={form.category}
                   onChange={(e) => setForm({ ...form, category: e.target.value })}
                   className={inputClass}

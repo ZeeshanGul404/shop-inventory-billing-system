@@ -93,7 +93,7 @@ export default function Reports() {
               {bestSellers.map((p) => (
                 <li key={p.name}>
                   <div className="flex justify-between">
-                    <span className="font-medium">{p.name}</span>
+                    <span className="min-w-0 flex-1 break-words font-medium">{p.name}</span>
                     <span className="text-slate-500">
                       {p.qty} sold · {rs(p.revenue)}
                     </span>
@@ -117,8 +117,8 @@ export default function Reports() {
           ) : (
             <ul className="mt-3 divide-y divide-slate-100 text-sm">
               {lowStock.map((p) => (
-                <li key={p.id} className="flex justify-between py-2">
-                  <span>{p.name}</span>
+                <li key={p.id} className="flex justify-between gap-3 py-2">
+                  <span className="min-w-0 flex-1 break-words">{p.name}</span>
                   <span className="font-semibold text-amber-700">
                     {p.stock} {pluralUnit(p.stock, p.unit)} left (limit {p.lowStockLimit})
                   </span>

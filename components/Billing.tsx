@@ -3,7 +3,16 @@
 // POS billing: tap products to build a cart, then take cash or udhaar.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { byName, MAX_AMOUNT, pluralUnit, roundMoney, rs } from "@/lib/format";
+import {
+  byName,
+  matchesSearch,
+  MAX_AMOUNT,
+  newClientRef,
+  pluralUnit,
+  roundMoney,
+  rs,
+  rs2,
+} from "@/lib/format";
 import { useShop } from "@/lib/ShopContext";
 import type { CartLine, PaymentType, Product, Sale } from "@/lib/types";
 import Receipt from "./Receipt";
@@ -11,7 +20,7 @@ import Receipt from "./Receipt";
 const CART_KEY = "shop-inventory-billing-system-cart";
 
 export default function Billing() {
-  const { state, createSale, loading } = useShop();
+  const { state, createSale, refreshCart, loading } = useShop();
   const [search, setSearch] = useState("");
   const [cart, setCart] = useState<CartLine[]>([]);
   const [discountValue, setDiscountValue] = useState("");
@@ -22,14 +31,16 @@ export default function Billing() {
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<Sale | null>(null);
   const [busy, setBusy] = useState(false);
+  // Idempotency key for the current checkout attempt. Kept across a
+  // failed save so retrying cannot duplicate the bill; reset whenever
+  // the bill itself changes.
+  const checkoutRef = useRef<string | null>(null);
+  const invalidateCheckout = () => {
+    checkoutRef.current = null;
+  };
 
-  const query = search.trim().toLowerCase();
   const visible = state.products
-    .filter(
-      (p) =>
-        p.name.toLowerCase().includes(query) ||
-        p.category.toLowerCase().includes(query)
-    )
+    .filter((p) => matchesSearch(p.name, search) || matchesSearch(p.category, search))
     .sort(byName);
 
   const subtotal = cart.reduce(
@@ -123,6 +134,7 @@ export default function Billing() {
   }, [state.products]);
 
   function addToCart(product: Product) {
+    invalidateCheckout();
     setError(null);
     const line = cart.find((l) => l.product.id === product.id);
     if (line) {
@@ -145,6 +157,7 @@ export default function Billing() {
   }
 
   function clearCart() {
+    invalidateCheckout();
     setCart([]);
     setDiscountValue("");
     setCashReceived("");
@@ -153,6 +166,7 @@ export default function Billing() {
   }
 
   function setQuantity(productId: string, quantity: number) {
+    invalidateCheckout();
     const line = cart.find((l) => l.product.id === productId);
     if (line && quantity > line.product.stock) {
       setError(
@@ -177,6 +191,7 @@ export default function Billing() {
   }
 
   function switchPaymentType(type: PaymentType) {
+    invalidateCheckout();
     setPaymentType(type);
     setError(null);
     if (type === "udhaar") setCashReceived("");
@@ -200,15 +215,32 @@ export default function Billing() {
 
     setBusy(true);
     try {
+      // Stale-price guard: re-check prices/stock in the database. If
+      // anything changed since items were added, update the bill,
+      // warn, and require a fresh confirmation — never complete
+      // silently at a stale price.
+      const refreshed = await refreshCart(cart);
+      if (refreshed.changes.length > 0) {
+        setCart(refreshed.cart);
+        invalidateCheckout();
+        setError(
+          "Bill updated: " +
+            refreshed.changes.join(" ") +
+            " Check the new total and press Complete sale again."
+        );
+        return;
+      }
+      if (!checkoutRef.current) checkoutRef.current = newClientRef();
       const sale = await createSale({
-        cart,
+        cart: refreshed.cart,
         discount,
         paymentType,
         customer,
         cashReceived:
           paymentType === "cash" && cashReceived !== ""
-            ? Number(cashReceived)
+            ? roundMoney(Number(cashReceived))
             : null,
+        clientRef: checkoutRef.current,
       });
       if (!sale) {
         // Database rejected the sale: keep the cart, show no receipt.
@@ -218,6 +250,7 @@ export default function Billing() {
         return;
       }
       setReceipt(sale);
+      checkoutRef.current = null;
       clearCart();
       setPaymentType("cash");
     } catch (err) {
@@ -251,9 +284,9 @@ export default function Billing() {
               key={p.id}
               onClick={() => addToCart(p)}
               disabled={p.stock === 0}
-              className="rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-slate-200 transition hover:ring-brand-500 disabled:opacity-40"
+              className="min-w-0 rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-slate-200 transition hover:ring-brand-500 disabled:opacity-40"
             >
-              <span className="block font-semibold text-slate-900">{p.name}</span>
+              <span className="block break-words font-semibold text-slate-900">{p.name}</span>
               <span className="mt-1 block text-sm text-brand-700">{rs(p.salePrice)}</span>
               <span className="mt-1 block text-xs text-slate-400">
                 {p.stock === 0
@@ -287,8 +320,8 @@ export default function Billing() {
           <ul className="mt-3 divide-y divide-slate-100">
             {cart.map((line) => (
               <li key={line.product.id} className="py-3 text-sm">
-                <div className="flex items-center justify-between">
-                  <span className="font-medium">{line.product.name}</span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 break-words font-medium">{line.product.name}</span>
                   <span className="font-semibold">
                     {rs(line.product.salePrice * line.quantity)}
                   </span>
@@ -334,13 +367,13 @@ export default function Billing() {
                 inputMode="decimal"
                 placeholder="Discount"
                 value={discountValue}
-                onChange={(e) => setDiscountValue(e.target.value)}
+                onChange={(e) => { invalidateCheckout(); setDiscountValue(e.target.value); }}
                 className={inputClass}
               />
             </label>
             <select
               value={discountType}
-              onChange={(e) => setDiscountType(e.target.value as "rs" | "percent")}
+              onChange={(e) => { invalidateCheckout(); setDiscountType(e.target.value as "rs" | "percent"); }}
               aria-label="Discount type"
               className="rounded-lg border border-slate-300 px-2 py-2 text-sm"
             >
@@ -372,7 +405,7 @@ export default function Billing() {
               </span>
               <select
                 value={customerId}
-                onChange={(e) => setCustomerId(e.target.value)}
+                onChange={(e) => { invalidateCheckout(); setCustomerId(e.target.value); }}
                 className={inputClass}
               >
                 <option value="">Select customer for udhaar…</option>
@@ -398,7 +431,7 @@ export default function Billing() {
                 inputMode="decimal"
                 placeholder="Cash received (Rs.)"
                 value={cashReceived}
-                onChange={(e) => setCashReceived(e.target.value)}
+                onChange={(e) => { invalidateCheckout(); setCashReceived(e.target.value); }}
                 className={inputClass}
               />
             </label>
@@ -412,7 +445,7 @@ export default function Billing() {
             {discount > 0 && (
               <div className="flex justify-between text-emerald-600">
                 <dt>Discount</dt>
-                <dd>-{rs(discount)}</dd>
+                <dd>-{rs2(discount)}</dd>
               </div>
             )}
             <div className="flex justify-between text-lg font-bold">

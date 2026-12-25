@@ -2,8 +2,8 @@
 
 // Printable receipt. Print CSS in app/globals.css shows only this card.
 
-import { useEffect } from "react";
-import { formatDate, rs } from "@/lib/format";
+import { useEffect, useRef } from "react";
+import { formatDate, rs, rs2 } from "@/lib/format";
 import { useShop } from "@/lib/ShopContext";
 import type { Sale } from "@/lib/types";
 
@@ -16,9 +16,31 @@ export default function Receipt({
 }) {
   const { state } = useShop();
 
+  // Modal behaviour: focus moves into the dialog on open, Tab cycles
+  // between Print/Close, Escape closes.
+  const dialogRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    const dialog = dialogRef.current;
+    const focusables = () =>
+      Array.from(
+        dialog?.querySelectorAll<HTMLElement>("button:not([disabled])") ?? []
+      );
+    focusables()[0]?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
+      if (e.key === "Tab") {
+        const items = focusables();
+        if (items.length === 0) return;
+        const first = items[0];
+        const last = items[items.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -32,14 +54,16 @@ export default function Receipt({
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Receipt"
-        className="max-h-[90vh] w-full max-w-sm overflow-y-auto rounded-2xl bg-white p-6 shadow-xl"
+        className="flex max-h-[90vh] w-full max-w-sm flex-col rounded-2xl bg-white shadow-xl"
       >
+        <div className="overflow-y-auto p-6 pb-2">
         <div id="receipt-print-area">
           <div className="text-center">
-            <h2 className="text-xl font-bold">{state.shop.name}</h2>
+            <h2 className="break-words text-xl font-bold">{state.shop.name}</h2>
             <p className="text-sm text-slate-500">{state.shop.address}</p>
             <p className="text-sm text-slate-500">{state.shop.phone}</p>
             <p className="mt-2 text-xs text-slate-400">{formatDate(sale.createdAt)}</p>
@@ -54,7 +78,7 @@ export default function Receipt({
             <tbody>
               {sale.items.map((item, i) => (
                 <tr key={i}>
-                  <td className="py-1">
+                  <td className="break-words py-1 pr-2">
                     {item.productName}
                     <span className="block text-xs text-slate-400">
                       {item.quantity} {item.unit} × {rs(item.salePrice)}
@@ -78,7 +102,7 @@ export default function Receipt({
             {sale.discount > 0 && (
               <div className="flex justify-between text-emerald-600">
                 <dt>Discount</dt>
-                <dd>-{rs(sale.discount)}</dd>
+                <dd>-{rs2(sale.discount)}</dd>
               </div>
             )}
             <div className="flex justify-between text-base font-bold">
@@ -115,8 +139,10 @@ export default function Receipt({
             Shukriya! Thank you for shopping.
           </p>
         </div>
+        </div>
 
-        <div className="mt-6 flex gap-2 print:hidden">
+        {/* Sticky footer: Print/Close always visible, even for long receipts. */}
+        <div className="flex shrink-0 gap-2 border-t border-slate-100 p-4 print:hidden">
           <button
             onClick={() => window.print()}
             className="flex-1 rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white hover:bg-brand-700"

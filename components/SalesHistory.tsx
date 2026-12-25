@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { formatDate, rs } from "@/lib/format";
+import { formatDate, matchesSearch, rs } from "@/lib/format";
 import { useShop } from "@/lib/ShopContext";
 import type { Sale } from "@/lib/types";
 import Receipt from "./Receipt";
@@ -14,24 +14,22 @@ export default function SalesHistory() {
     "all"
   );
 
-  const query = search.trim().toLowerCase();
   const visible = [...state.sales]
     .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))
     .filter((s) => paymentFilter === "all" || s.paymentType === paymentFilter)
-    .filter((s) => {
-      if (!query) return true;
-      const haystack = [
-        s.customerName ?? "",
-        s.paymentType,
-        s.soldBy,
-        formatDate(s.createdAt),
-        String(s.total),
-        ...s.items.map((i) => i.productName),
-      ]
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(query);
-    });
+    .filter((s) =>
+      matchesSearch(
+        [
+          s.customerName ?? "",
+          s.paymentType,
+          s.soldBy,
+          formatDate(s.createdAt),
+          String(s.total),
+          ...s.items.map((i) => i.productName),
+        ].join(" "),
+        search
+      )
+    );
 
   return (
     <div className="space-y-4">
@@ -75,7 +73,7 @@ export default function SalesHistory() {
               <td className="px-4 py-3">{formatDate(s.createdAt)}</td>
               <td className="px-4 py-3">
                 {s.items.reduce((sum, i) => sum + i.quantity, 0)} item(s)
-                <span className="block text-xs text-slate-400">
+                <span className="block max-w-64 break-words text-xs text-slate-400">
                   {s.items.map((i) => i.productName).join(", ")}
                 </span>
               </td>
