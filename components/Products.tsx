@@ -227,8 +227,8 @@ export default function Products() {
           <tbody className="divide-y divide-slate-100">
             {visible.map((p) => (
               <tr key={p.id}>
-                <td className="max-w-56 break-words px-4 py-3 font-medium">{p.name}</td>
-                <td className="px-4 py-3 text-slate-500">{p.category}</td>
+                <td className="max-w-56 px-4 py-3 font-medium [overflow-wrap:anywhere]" title={p.name}>{p.name}</td>
+                <td className="max-w-40 px-4 py-3 text-slate-500 [overflow-wrap:anywhere]">{p.category}</td>
                 {isAdmin && <td className="px-4 py-3">{rs(p.costPrice)}</td>}
                 <td className="px-4 py-3">{rs(p.salePrice)}</td>
                 <td className="px-4 py-3">
@@ -408,7 +408,7 @@ export default function Products() {
               </label>
             </div>
             {formError && (
-              <p className="text-sm font-medium text-red-600">{formError}</p>
+              <p className="min-w-0 text-sm font-medium text-red-600 [overflow-wrap:anywhere]">{formError}</p>
             )}
             <div className="flex gap-2 pt-2">
               <button

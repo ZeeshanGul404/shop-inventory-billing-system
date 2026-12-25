@@ -132,8 +132,8 @@ export default function Customers() {
     : [];
 
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
-      <section className="space-y-4">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <section className="min-w-0 space-y-4">
         <form
           onSubmit={submitCustomer}
           className="flex flex-wrap gap-2 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200"
@@ -178,7 +178,7 @@ export default function Customers() {
             {addingCustomer ? "Adding…" : "+ Add customer"}
           </button>
           {formError && (
-            <p className="w-full text-sm font-medium text-red-600">{formError}</p>
+            <p className="w-full min-w-0 text-sm font-medium text-red-600 [overflow-wrap:anywhere]">{formError}</p>
           )}
         </form>
 
@@ -207,8 +207,8 @@ export default function Customers() {
                     }`}
                   >
                     <span className="min-w-0 flex-1">
-                      <span className="block break-words font-medium">{c.name}</span>
-                      <span className="block break-words text-xs text-slate-400">{c.phone}</span>
+                      <span className="block truncate font-medium" title={c.name}>{c.name}</span>
+                      <span className="block truncate text-xs text-slate-400" title={c.phone}>{c.phone}</span>
                     </span>
                     <span
                       className={
@@ -241,15 +241,15 @@ export default function Customers() {
         </div>
       </section>
 
-      <section className="h-fit rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+      <section className="h-fit min-w-0 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
         {!selected ? (
           <p className="text-sm text-slate-500">
             Select a customer to see their udhaar khata and record a payment.
           </p>
         ) : (
           <>
-            <h2 className="break-words font-bold text-slate-900">{selected.name}</h2>
-            <p className="text-sm text-slate-500">{selected.phone}</p>
+            <h2 className="[overflow-wrap:anywhere] font-bold text-slate-900" title={selected.name}>{selected.name}</h2>
+            <p className="truncate text-sm text-slate-500" title={selected.phone}>{selected.phone}</p>
             <p className="mt-2 text-lg font-bold">
               Balance: {rs(selectedBalance)}
               {selectedBalance < 0 && (
@@ -300,7 +300,7 @@ export default function Customers() {
                 {recordingPayment ? "Saving…" : "Record payment"}
               </button>
               {payError && (
-                <p className="w-full text-sm font-medium text-red-600">{payError}</p>
+                <p className="w-full min-w-0 text-sm font-medium text-red-600 [overflow-wrap:anywhere]">{payError}</p>
               )}
             </form>
 
@@ -311,7 +311,7 @@ export default function Customers() {
               <ul className="mt-2 divide-y divide-slate-100 text-sm">
                 {history.map((entry) => (
                   <li key={entry.id} className="flex items-center justify-between gap-3 py-2">
-                    <span className="min-w-0 flex-1 break-words">
+                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                       {entry.label}
                       <span className="block text-xs text-slate-400">
                         {formatDate(entry.date)}
@@ -319,9 +319,10 @@ export default function Customers() {
                     </span>
                     <span
                       className={
-                        entry.kind === "bill"
+                        "shrink-0 " +
+                        (entry.kind === "bill"
                           ? "font-semibold text-amber-700"
-                          : "font-semibold text-emerald-600"
+                          : "font-semibold text-emerald-600")
                       }
                     >
                       {entry.kind === "bill" ? "+" : "-"}

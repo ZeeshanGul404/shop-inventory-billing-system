@@ -60,11 +60,11 @@ export default function Receipt({
         aria-label="Receipt"
         className="flex max-h-[90vh] w-full max-w-sm flex-col rounded-2xl bg-white shadow-xl"
       >
-        <div className="overflow-y-auto p-6 pb-2">
+        <div className="min-w-0 overflow-y-auto p-6 pb-2">
         <div id="receipt-print-area">
           <div className="text-center">
-            <h2 className="break-words text-xl font-bold">{state.shop.name}</h2>
-            <p className="text-sm text-slate-500">{state.shop.address}</p>
+            <h2 className="[overflow-wrap:anywhere] text-xl font-bold">{state.shop.name}</h2>
+            <p className="text-sm text-slate-500 [overflow-wrap:anywhere]">{state.shop.address}</p>
             <p className="text-sm text-slate-500">{state.shop.phone}</p>
             <p className="mt-2 text-xs text-slate-400">{formatDate(sale.createdAt)}</p>
             <p className="text-xs text-slate-400">
@@ -74,17 +74,17 @@ export default function Receipt({
 
           <div className="my-4 border-t border-dashed border-slate-300" />
 
-          <table className="w-full text-sm">
+          <table className="w-full table-fixed text-sm">
             <tbody>
               {sale.items.map((item, i) => (
                 <tr key={i}>
-                  <td className="break-words py-1 pr-2">
+                  <td className="min-w-0 py-1 pr-2 [overflow-wrap:anywhere]" title={item.productName}>
                     {item.productName}
                     <span className="block text-xs text-slate-400">
                       {item.quantity} {item.unit} × {rs(item.salePrice)}
                     </span>
                   </td>
-                  <td className="py-1 text-right font-medium">
+                  <td className="w-24 py-1 text-right font-medium">
                     {rs(item.salePrice * item.quantity)}
                   </td>
                 </tr>
@@ -109,9 +109,9 @@ export default function Receipt({
               <dt>Total</dt>
               <dd>{rs(sale.total)}</dd>
             </div>
-            <div className="flex justify-between">
-              <dt>Payment</dt>
-              <dd className="capitalize">
+            <div className="flex justify-between gap-3">
+              <dt className="shrink-0">Payment</dt>
+              <dd className="min-w-0 text-right capitalize [overflow-wrap:anywhere]">
                 {sale.paymentType === "udhaar"
                   ? `Udhaar (${sale.customerName ?? "customer"})`
                   : "Cash"}

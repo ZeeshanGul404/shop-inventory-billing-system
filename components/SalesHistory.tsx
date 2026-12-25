@@ -73,14 +73,14 @@ export default function SalesHistory() {
               <td className="px-4 py-3">{formatDate(s.createdAt)}</td>
               <td className="px-4 py-3">
                 {s.items.reduce((sum, i) => sum + i.quantity, 0)} item(s)
-                <span className="block max-w-64 break-words text-xs text-slate-400">
+                <span className="block max-w-64 [overflow-wrap:anywhere] text-xs text-slate-400">
                   {s.items.map((i) => i.productName).join(", ")}
                 </span>
               </td>
               <td className="px-4 py-3 capitalize">
                 {s.paymentType}
                 {s.customerName && (
-                  <span className="block text-xs text-slate-400">{s.customerName}</span>
+                  <span className="block max-w-48 [overflow-wrap:anywhere] text-xs text-slate-400" title={s.customerName}>{s.customerName}</span>
                 )}
               </td>
               <td className="px-4 py-3 capitalize">{s.soldBy}</td>

@@ -61,8 +61,8 @@ export default function ShopApp() {
     <div className="min-h-screen bg-slate-100">
       <header className="bg-slate-900 text-white print:hidden">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-4">
-          <div className="min-w-48 flex-1">
-            <h1 className="text-lg font-bold">🏪 {state.shop.name}</h1>
+          <div className="min-w-0 flex-1">
+            <h1 className="text-lg font-bold [overflow-wrap:anywhere]" title={state.shop.name}>🏪 {state.shop.name}</h1>
             <p className="text-xs text-slate-400">
               Shop Inventory &amp; Billing System
             </p>
@@ -147,7 +147,7 @@ export default function ShopApp() {
 
       {syncError && (
         <div className="flex items-center justify-center gap-3 bg-red-50 px-4 py-3 text-center text-sm font-medium text-red-700 print:hidden">
-          <span>⚠️ {syncError}</span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">⚠️ {syncError}</span>
           <button
             onClick={clearSyncError}
             aria-label="Dismiss error"
@@ -159,7 +159,7 @@ export default function ShopApp() {
         </div>
       )}
 
-      <main className="mx-auto max-w-6xl px-4 py-6">
+      <main className="mx-auto w-full min-w-0 max-w-6xl px-4 py-6">
         {loading ? (
           <p className="py-16 text-center text-slate-500">Loading shop…</p>
         ) : mode === "supabase" && !connected ? (

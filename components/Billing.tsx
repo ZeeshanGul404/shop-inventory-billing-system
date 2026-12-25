@@ -265,12 +265,12 @@ export default function Billing() {
   }
 
   const inputClass =
-    "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none";
+    "w-full max-w-full min-w-0 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none";
 
   return (
-    <div className="grid gap-6 lg:grid-cols-5">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
       {/* Product picker */}
-      <section className="lg:col-span-3">
+      <section className="min-w-0 lg:col-span-3">
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -286,7 +286,7 @@ export default function Billing() {
               disabled={p.stock === 0}
               className="min-w-0 rounded-2xl bg-white p-4 text-left shadow-sm ring-1 ring-slate-200 transition hover:ring-brand-500 disabled:opacity-40"
             >
-              <span className="block break-words font-semibold text-slate-900">{p.name}</span>
+              <span className="block [overflow-wrap:anywhere] font-semibold text-slate-900" title={p.name}>{p.name}</span>
               <span className="mt-1 block text-sm text-brand-700">{rs(p.salePrice)}</span>
               <span className="mt-1 block text-xs text-slate-400">
                 {p.stock === 0
@@ -299,7 +299,7 @@ export default function Billing() {
       </section>
 
       {/* Cart */}
-      <section className="h-fit rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 lg:col-span-2">
+      <section className="h-fit min-w-0 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 lg:col-span-2">
         <div className="flex items-center justify-between">
           <h2 className="font-bold text-slate-900">Bill</h2>
           {cart.length > 0 && (
@@ -321,8 +321,8 @@ export default function Billing() {
             {cart.map((line) => (
               <li key={line.product.id} className="py-3 text-sm">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 break-words font-medium">{line.product.name}</span>
-                  <span className="font-semibold">
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere] font-medium" title={line.product.name}>{line.product.name}</span>
+                  <span className="shrink-0 font-semibold">
                     {rs(line.product.salePrice * line.quantity)}
                   </span>
                 </div>
@@ -399,7 +399,7 @@ export default function Billing() {
           </div>
 
           {paymentType === "udhaar" && (
-            <label className="block">
+            <label className="block min-w-0">
               <span className="mb-1 block text-xs font-medium text-slate-500">
                 Customer (udhaar khata)
               </span>
@@ -410,7 +410,7 @@ export default function Billing() {
               >
                 <option value="">Select customer for udhaar…</option>
                 {[...state.customers].sort(byName).map((c) => (
-                  <option key={c.id} value={c.id}>
+                  <option key={c.id} value={c.id} title={c.name}>
                     {c.phone ? `${c.name} (${c.phone})` : c.name}
                   </option>
                 ))}
@@ -468,7 +468,7 @@ export default function Billing() {
             </p>
           )}
 
-          {error && <p className="font-medium text-red-600">{error}</p>}
+          {error && <p className="min-w-0 font-medium text-red-600 [overflow-wrap:anywhere]">{error}</p>}
 
           <button
             onClick={completeSale}

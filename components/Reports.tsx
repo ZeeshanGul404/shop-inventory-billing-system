@@ -68,7 +68,7 @@ export default function Reports() {
           return (
             <div
               key={period.label}
-              className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200"
+              className="min-w-0 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200"
             >
               <p className="text-sm font-medium text-slate-500">{period.label}</p>
               <p className="mt-1 text-2xl font-bold">{rs(summary.total)}</p>
@@ -83,8 +83,8 @@ export default function Reports() {
         })}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <section className="min-w-0 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
           <h2 className="font-bold text-slate-900">Best-selling products</h2>
           {bestSellers.length === 0 ? (
             <p className="mt-3 text-sm text-slate-500">No sales yet.</p>
@@ -92,9 +92,9 @@ export default function Reports() {
             <ul className="mt-4 space-y-3 text-sm">
               {bestSellers.map((p) => (
                 <li key={p.name}>
-                  <div className="flex justify-between">
-                    <span className="min-w-0 flex-1 break-words font-medium">{p.name}</span>
-                    <span className="text-slate-500">
+                  <div className="flex justify-between gap-3">
+                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere] font-medium">{p.name}</span>
+                    <span className="shrink-0 text-slate-500">
                       {p.qty} sold · {rs(p.revenue)}
                     </span>
                   </div>
@@ -110,7 +110,7 @@ export default function Reports() {
           )}
         </section>
 
-        <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+        <section className="min-w-0 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
           <h2 className="font-bold text-slate-900">Low stock — order soon</h2>
           {lowStock.length === 0 ? (
             <p className="mt-3 text-sm text-slate-500">Nothing is low right now.</p>
@@ -118,8 +118,8 @@ export default function Reports() {
             <ul className="mt-3 divide-y divide-slate-100 text-sm">
               {lowStock.map((p) => (
                 <li key={p.id} className="flex justify-between gap-3 py-2">
-                  <span className="min-w-0 flex-1 break-words">{p.name}</span>
-                  <span className="font-semibold text-amber-700">
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{p.name}</span>
+                  <span className="shrink-0 font-semibold text-amber-700">
                     {p.stock} {pluralUnit(p.stock, p.unit)} left (limit {p.lowStockLimit})
                   </span>
                 </li>

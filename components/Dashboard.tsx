@@ -47,8 +47,8 @@ export default function Dashboard() {
         )}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <section className="min-w-0 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
           <h2 className="font-bold text-slate-900">⚠️ Low stock alerts</h2>
           {lowStock.length === 0 ? (
             <p className="mt-3 text-sm text-slate-500">All products are well stocked.</p>
@@ -56,12 +56,12 @@ export default function Dashboard() {
             <ul className="mt-3 divide-y divide-slate-100">
               {lowStock.map((p) => (
                 <li key={p.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                  <span className="min-w-0 flex-1 break-words">{p.name}</span>
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{p.name}</span>
                   <span
                     className={
                       p.stock === 0
-                        ? "rounded-full bg-red-100 px-2 py-0.5 font-semibold text-red-700"
-                        : "rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-700"
+                        ? "shrink-0 rounded-full bg-red-100 px-2 py-0.5 font-semibold text-red-700"
+                        : "shrink-0 rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-700"
                     }
                   >
                     {p.stock === 0
@@ -74,7 +74,7 @@ export default function Dashboard() {
           )}
         </section>
 
-        <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
+        <section className="min-w-0 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
           <h2 className="font-bold text-slate-900">Recent sales</h2>
           {state.sales.length === 0 ? (
             <p className="mt-3 text-sm text-slate-500">No sales yet. Make your first bill!</p>
@@ -82,14 +82,14 @@ export default function Dashboard() {
             <ul className="mt-3 divide-y divide-slate-100">
               {[...state.sales].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt)).slice(0, 6).map((s) => (
                 <li key={s.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                  <span className="min-w-0 flex-1 break-words">
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                     {s.items.map((i) => i.productName).join(", ")}
-                    <span className="block text-xs text-slate-400">
+                    <span className="block [overflow-wrap:anywhere] text-xs text-slate-400">
                       {formatDate(s.createdAt)} · {s.paymentType}
                       {s.customerName ? ` · ${s.customerName}` : ""}
                     </span>
                   </span>
-                  <span className="font-semibold">{rs(s.total)}</span>
+                  <span className="shrink-0 font-semibold">{rs(s.total)}</span>
                 </li>
               ))}
             </ul>
