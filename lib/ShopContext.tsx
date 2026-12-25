@@ -21,7 +21,7 @@ import {
   type ReactNode,
 } from "react";
 import { demoState } from "./demo-data";
-import { newId } from "./format";
+import { customerBalance, newId, rs } from "./format";
 import { getSupabase, supabaseConfigured } from "./supabase";
 import type {
   CartLine,
@@ -35,6 +35,7 @@ import type {
 } from "./types";
 
 const STORAGE_KEY = "shop-inventory-billing-system-v1";
+const ROLE_KEY = "shop-inventory-billing-system-role";
 
 export interface ShopContextValue {
   state: ShopState;
@@ -55,7 +56,8 @@ export interface ShopContextValue {
     paymentType: PaymentType;
     customer: Customer | null;
     cashReceived: number | null;
-  }) => Promise<Sale>;
+    /** Null when the sale could not be saved (no receipt should be shown). */
+  }) => Promise<Sale | null>;
   resetDemo: () => void;
 }
 
@@ -178,7 +180,18 @@ async function loadFromSupabase(): Promise<ShopState> {
 export function ShopProvider({ children }: { children: ReactNode }) {
   const mode: "demo" | "supabase" = supabaseConfigured ? "supabase" : "demo";
   const [state, setState] = useState<ShopState>(() => demoState());
-  const [role, setRole] = useState<Role>("admin");
+  const [role, setRoleState] = useState<Role>("admin");
+
+  // Persist the role so a Cashier refreshing the page stays Cashier
+  // instead of silently getting Admin back.
+  const setRole = useCallback((next: Role) => {
+    setRoleState(next);
+    try {
+      window.localStorage.setItem(ROLE_KEY, next);
+    } catch {
+      // Storage unavailable: role just won't persist.
+    }
+  }, []);
   const [loading, setLoading] = useState(true);
   const [connected, setConnected] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -186,6 +199,14 @@ export function ShopProvider({ children }: { children: ReactNode }) {
 
   // First load: Supabase if configured, otherwise localStorage / demo seed.
   useEffect(() => {
+    try {
+      const savedRole = window.localStorage.getItem(ROLE_KEY);
+      if (savedRole === "admin" || savedRole === "cashier") {
+        setRoleState(savedRole);
+      }
+    } catch {
+      // Keep the default Admin role.
+    }
     async function load() {
       if (mode === "supabase") {
         try {
@@ -238,6 +259,7 @@ export function ShopProvider({ children }: { children: ReactNode }) {
 
   const saveProduct = useCallback(
     async (product: Product) => {
+      if (!product.name.trim()) throw new Error("Product name is required.");
       const isNew = !state.products.some((p) => p.id === product.id);
       setState((prev) => ({
         ...prev,
@@ -264,7 +286,10 @@ export function ShopProvider({ children }: { children: ReactNode }) {
             .insert(row)
             .select()
             .single();
-          if (error) return void reportError("product", error.message);
+          if (error) {
+            await reportError("product", error.message);
+            throw new Error(error.message);
+          }
           // Swap the temporary local id for the real database id.
           setState((prev) => ({
             ...prev,
@@ -277,9 +302,13 @@ export function ShopProvider({ children }: { children: ReactNode }) {
             .from("products")
             .update(row)
             .eq("id", product.id);
-          if (error) void reportError("product", error.message);
+          if (error) {
+            await reportError("product", error.message);
+            throw new Error(error.message);
+          }
         }
       }
+      setSyncError(null);
     },
     [mode, state.products, state.shop.id, reportError]
   );
@@ -295,23 +324,29 @@ export function ShopProvider({ children }: { children: ReactNode }) {
           .from("products")
           .delete()
           .eq("id", id);
-        if (error) void reportError("product delete", error.message);
+        if (error) {
+          await reportError("product delete", error.message);
+          return;
+        }
       }
+      setSyncError(null);
     },
     [mode, reportError]
   );
 
   const addCustomer = useCallback(
     async (name: string, phone: string): Promise<Customer> => {
-      let customer: Customer = { id: newId("c"), name, phone };
+      if (!name.trim()) throw new Error("Customer name is required.");
+      let customer: Customer = { id: newId("c"), name: name.trim(), phone };
       if (mode === "supabase") {
         const { data, error } = await getSupabase()!
           .from("customers")
-          .insert({ shop_id: state.shop.id, name, phone })
+          .insert({ shop_id: state.shop.id, name: name.trim(), phone })
           .select()
           .single();
         if (error) {
-          reportError("customer", error.message);
+          await reportError("customer", error.message);
+          throw new Error(error.message);
         } else {
           customer = {
             id: String(data.id),
@@ -321,6 +356,7 @@ export function ShopProvider({ children }: { children: ReactNode }) {
         }
       }
       setState((prev) => ({ ...prev, customers: [...prev.customers, customer] }));
+      setSyncError(null);
       return customer;
     },
     [mode, state.shop.id, reportError]
@@ -328,6 +364,20 @@ export function ShopProvider({ children }: { children: ReactNode }) {
 
   const recordPayment = useCallback(
     async (customerId: string, amount: number, note: string) => {
+      // Block overpayment: a payment can never exceed what the customer
+      // actually owes, so balances can't go negative.
+      const customer = state.customers.find((c) => c.id === customerId);
+      if (!customer) throw new Error("Customer not found.");
+      if (!(amount > 0)) throw new Error("Enter a payment amount above Rs. 0.");
+      const balance = customerBalance(customer, state.sales, state.payments);
+      if (balance <= 0) {
+        throw new Error(`${customer.name} has no udhaar balance to pay.`);
+      }
+      if (amount > balance) {
+        throw new Error(
+          `Payment is more than the udhaar balance. ${customer.name} owes ${rs(balance)}.`
+        );
+      }
       const payment: UdhaarPayment = {
         id: newId("pay"),
         customerId,
@@ -344,10 +394,14 @@ export function ShopProvider({ children }: { children: ReactNode }) {
           amount,
           note,
         });
-        if (error) void reportError("udhaar payment", error.message);
+        if (error) {
+          await reportError("udhaar payment", error.message);
+          throw new Error(error.message);
+        }
       }
+      setSyncError(null);
     },
-    [mode, state.shop.id, reportError]
+    [mode, state.customers, state.sales, state.payments, state.shop.id, reportError]
   );
 
   const createSale = useCallback(
@@ -357,7 +411,7 @@ export function ShopProvider({ children }: { children: ReactNode }) {
       paymentType: PaymentType;
       customer: Customer | null;
       cashReceived: number | null;
-    }): Promise<Sale> => {
+    }): Promise<Sale | null> => {
       const subtotal = input.cart.reduce(
         (sum, line) => sum + line.product.salePrice * line.quantity,
         0
@@ -415,7 +469,10 @@ export function ShopProvider({ children }: { children: ReactNode }) {
           p_sold_by: role,
         });
         if (error) {
-          reportError("sale", error.message);
+          // Sale was rolled back: signal failure so Billing keeps the
+          // cart and does not show a receipt for an unsaved sale.
+          await reportError("sale", error.message);
+          return null;
         } else if (data) {
           setState((prev) => ({
             ...prev,
@@ -427,6 +484,7 @@ export function ShopProvider({ children }: { children: ReactNode }) {
         }
       }
 
+      setSyncError(null);
       return sale;
     },
     [mode, role, state.shop.id, reportError]
