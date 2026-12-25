@@ -29,11 +29,18 @@ export default function Billing() {
     (sum, line) => sum + line.product.salePrice * line.quantity,
     0
   );
-  const discount =
+  // Cap the displayed discount at the subtotal (percent at 0-100, never
+  // negative) so what the cashier sees matches what gets saved.
+  const rawDiscount =
     discountType === "percent"
-      ? Math.round((subtotal * (Number(discountValue) || 0)) / 100)
-      : Number(discountValue) || 0;
-  const total = Math.max(0, subtotal - discount);
+      ? Math.round(
+          (subtotal *
+            Math.min(100, Math.max(0, Number(discountValue) || 0))) /
+            100
+        )
+      : Math.max(0, Number(discountValue) || 0);
+  const discount = Math.min(rawDiscount, subtotal);
+  const total = subtotal - discount;
   const change = (Number(cashReceived) || 0) - total;
 
   const customer = useMemo(
@@ -43,34 +50,55 @@ export default function Billing() {
 
   function addToCart(product: Product) {
     setError(null);
-    setCart((prev) => {
-      const line = prev.find((l) => l.product.id === product.id);
-      if (line) {
-        if (line.quantity >= product.stock) {
-          setError(`Only ${product.stock} ${product.unit} of ${product.name} in stock.`);
-          return prev;
-        }
-        return prev.map((l) =>
-          l.product.id === product.id ? { ...l, quantity: l.quantity + 1 } : l
+    const line = cart.find((l) => l.product.id === product.id);
+    if (line) {
+      if (line.quantity >= product.stock) {
+        return setError(
+          `Only ${product.stock} ${product.unit} of ${product.name} in stock.`
         );
       }
-      if (product.stock === 0) {
-        setError(`${product.name} is out of stock.`);
-        return prev;
-      }
-      return [...prev, { product, quantity: 1 }];
-    });
+      setCart(
+        cart.map((l) =>
+          l.product.id === product.id ? { ...l, quantity: l.quantity + 1 } : l
+        )
+      );
+      return;
+    }
+    if (product.stock === 0) {
+      return setError(`${product.name} is out of stock.`);
+    }
+    setCart([...cart, { product, quantity: 1 }]);
+  }
+
+  function clearCart() {
+    setCart([]);
+    setDiscountValue("");
+    setCashReceived("");
+    setCustomerId("");
+    setError(null);
   }
 
   function setQuantity(productId: string, quantity: number) {
-    setCart((prev) =>
-      prev
-        .map((l) => {
-          if (l.product.id !== productId) return l;
-          return { ...l, quantity: Math.min(quantity, l.product.stock) };
-        })
-        .filter((l) => l.quantity > 0)
-    );
+    const next = cart
+      .map((l) => {
+        if (l.product.id !== productId) return l;
+        return { ...l, quantity: Math.min(quantity, l.product.stock) };
+      })
+      .filter((l) => l.quantity > 0);
+    setCart(next);
+    if (next.length === 0) {
+      // Don't leave stale cash/discount/error behind an empty cart.
+      setDiscountValue("");
+      setCashReceived("");
+      setError(null);
+    }
+  }
+
+  function switchPaymentType(type: PaymentType) {
+    setPaymentType(type);
+    setError(null);
+    if (type === "udhaar") setCashReceived("");
+    if (type === "cash") setCustomerId("");
   }
 
   async function completeSale() {
@@ -93,12 +121,20 @@ export default function Billing() {
             ? Number(cashReceived)
             : null,
       });
+      if (!sale) {
+        // Database rejected the sale: keep the cart, show no receipt.
+        setError(
+          "Sale could not be saved — your cart is kept. Check stock and try again."
+        );
+        return;
+      }
       setReceipt(sale);
-      setCart([]);
-      setDiscountValue("");
-      setCashReceived("");
-      setCustomerId("");
+      clearCart();
       setPaymentType("cash");
+    } catch {
+      setError(
+        "Sale could not be saved — your cart is kept. Check stock and try again."
+      );
     } finally {
       setBusy(false);
     }
@@ -137,7 +173,17 @@ export default function Billing() {
 
       {/* Cart */}
       <section className="h-fit rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 lg:col-span-2">
-        <h2 className="font-bold text-slate-900">Bill</h2>
+        <div className="flex items-center justify-between">
+          <h2 className="font-bold text-slate-900">Bill</h2>
+          {cart.length > 0 && (
+            <button
+              onClick={clearCart}
+              className="text-sm font-semibold text-red-600 hover:underline"
+            >
+              Clear cart
+            </button>
+          )}
+        </div>
 
         {cart.length === 0 ? (
           <p className="mt-3 text-sm text-slate-500">
@@ -200,7 +246,7 @@ export default function Billing() {
             {(["cash", "udhaar"] as PaymentType[]).map((type) => (
               <button
                 key={type}
-                onClick={() => setPaymentType(type)}
+                onClick={() => switchPaymentType(type)}
                 className={
                   paymentType === type
                     ? "flex-1 rounded-lg bg-brand-600 px-3 py-2 font-semibold capitalize text-white"

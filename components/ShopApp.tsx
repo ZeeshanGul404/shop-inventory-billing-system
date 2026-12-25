@@ -44,24 +44,30 @@ export default function ShopApp() {
 
           <span
             className={
-              mode === "supabase" && connected
-                ? "rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-semibold text-emerald-300"
-                : mode === "supabase"
-                  ? "rounded-full bg-red-500/20 px-3 py-1 text-xs font-semibold text-red-300"
-                  : "rounded-full bg-amber-500/20 px-3 py-1 text-xs font-semibold text-amber-300"
+              mode === "supabase" && loading
+                ? "rounded-full bg-slate-500/20 px-3 py-1 text-xs font-semibold text-slate-300"
+                : mode === "supabase" && connected
+                  ? "rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-semibold text-emerald-300"
+                  : mode === "supabase"
+                    ? "rounded-full bg-red-500/20 px-3 py-1 text-xs font-semibold text-red-300"
+                    : "rounded-full bg-amber-500/20 px-3 py-1 text-xs font-semibold text-amber-300"
             }
             title={
-              mode === "supabase" && connected
-                ? "Data is saved in your Supabase database"
-                : mode === "supabase"
-                  ? "Supabase keys are set but the database could not be reached. Check .env.local and that schema.sql + seed.sql were run."
-                  : "Demo data saved in this browser. Add Supabase keys in .env.local to connect the database."
+              mode === "supabase" && loading
+                ? "Connecting to your Supabase database…"
+                : mode === "supabase" && connected
+                  ? "Data is saved in your Supabase database"
+                  : mode === "supabase"
+                    ? "Supabase keys are set but the database could not be reached. Check .env.local and that schema.sql + seed.sql were run."
+                    : "Demo data saved in this browser. Add Supabase keys in .env.local to connect the database."
             }
           >
             {mode === "supabase"
-              ? connected
-                ? "● Supabase connected"
-                : "● Supabase connection failed"
+              ? loading
+                ? "● Connecting…"
+                : connected
+                  ? "● Supabase connected"
+                  : "● Supabase connection failed"
               : "● Demo mode"}
           </span>
 

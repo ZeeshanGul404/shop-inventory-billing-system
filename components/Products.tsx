@@ -23,6 +23,8 @@ export default function Products() {
   const [editing, setEditing] = useState<Product | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState(emptyForm);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const categories = useMemo(
     () => ["All", ...Array.from(new Set(state.products.map((p) => p.category)))],
@@ -38,6 +40,7 @@ export default function Products() {
   function openAdd() {
     setEditing(null);
     setForm(emptyForm);
+    setFormError(null);
     setShowForm(true);
   }
 
@@ -52,22 +55,36 @@ export default function Products() {
       unit: p.unit,
       lowStockLimit: String(p.lowStockLimit),
     });
+    setFormError(null);
     setShowForm(true);
   }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    await saveProduct({
-      id: editing?.id ?? newId("p"),
-      name: form.name.trim(),
-      category: form.category.trim() || "General",
-      costPrice: Number(form.costPrice) || 0,
-      salePrice: Number(form.salePrice) || 0,
-      stock: Math.max(0, Math.floor(Number(form.stock) || 0)),
-      unit: form.unit,
-      lowStockLimit: Math.max(0, Math.floor(Number(form.lowStockLimit) || 0)),
-    });
-    setShowForm(false);
+    if (saving) return;
+    if (!form.name.trim()) return setFormError("Product name is required.");
+    setFormError(null);
+    setSaving(true);
+    try {
+      await saveProduct({
+        id: editing?.id ?? newId("p"),
+        name: form.name.trim(),
+        category: form.category.trim() || "General",
+        costPrice: Number(form.costPrice) || 0,
+        salePrice: Number(form.salePrice) || 0,
+        stock: Math.max(0, Math.floor(Number(form.stock) || 0)),
+        unit: form.unit,
+        lowStockLimit: Math.max(0, Math.floor(Number(form.lowStockLimit) || 0)),
+      });
+      setShowForm(false);
+    } catch (err) {
+      // Keep the form open with the typed values so nothing is lost.
+      setFormError(
+        err instanceof Error ? err.message : "Product could not be saved."
+      );
+    } finally {
+      setSaving(false);
+    }
   }
 
   const inputClass =
@@ -237,9 +254,15 @@ export default function Products() {
                 className={inputClass}
               />
             </div>
+            {formError && (
+              <p className="text-sm font-medium text-red-600">{formError}</p>
+            )}
             <div className="flex gap-2 pt-2">
-              <button className="flex-1 rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white hover:bg-brand-700">
-                Save product
+              <button
+                disabled={saving}
+                className="flex-1 rounded-lg bg-brand-600 px-4 py-2 font-semibold text-white hover:bg-brand-700 disabled:opacity-40"
+              >
+                {saving ? "Saving…" : "Save product"}
               </button>
               <button
                 type="button"

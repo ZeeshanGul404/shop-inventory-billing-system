@@ -14,27 +14,63 @@ export default function Customers() {
   const [selected, setSelected] = useState<Customer | null>(null);
   const [payAmount, setPayAmount] = useState("");
   const [payNote, setPayNote] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+  const [payError, setPayError] = useState<string | null>(null);
+  const [addingCustomer, setAddingCustomer] = useState(false);
+  const [recordingPayment, setRecordingPayment] = useState(false);
+
+  const selectedBalance = selected
+    ? customerBalance(selected, state.sales, state.payments)
+    : 0;
 
   const inputClass =
     "rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-brand-500 focus:outline-none";
 
   async function submitCustomer(e: React.FormEvent) {
     e.preventDefault();
+    if (addingCustomer) return;
+    if (!name.trim()) return setFormError("Customer name is required.");
+    setFormError(null);
+    setAddingCustomer(true);
     try {
       await addCustomer(name.trim(), phone.trim());
       setName("");
       setPhone("");
-    } catch {
-      // Error is shown in the header banner; keep the typed values.
+    } catch (err) {
+      setFormError(
+        err instanceof Error ? err.message : "Customer could not be saved."
+      );
+    } finally {
+      setAddingCustomer(false);
     }
   }
 
   async function submitPayment(e: React.FormEvent) {
     e.preventDefault();
-    if (!selected || !(Number(payAmount) > 0)) return;
-    await recordPayment(selected.id, Number(payAmount), payNote.trim());
-    setPayAmount("");
-    setPayNote("");
+    if (!selected || recordingPayment) return;
+    const amount = Number(payAmount);
+    if (!(amount > 0)) return setPayError("Enter a payment amount above Rs. 0.");
+    if (selectedBalance <= 0) {
+      return setPayError(`${selected.name} has no udhaar balance to pay.`);
+    }
+    if (amount > selectedBalance) {
+      return setPayError(
+        `Payment is more than the udhaar balance. ${selected.name} owes ${rs(selectedBalance)}.`
+      );
+    }
+    setPayError(null);
+    setRecordingPayment(true);
+    try {
+      await recordPayment(selected.id, amount, payNote.trim());
+      setPayAmount("");
+      setPayNote("");
+    } catch (err) {
+      setPayError(
+        err instanceof Error ? err.message : "Payment could not be saved."
+      );
+    } finally {
+      setRecordingPayment(false);
+    }
   }
 
   const history = selected
@@ -80,9 +116,15 @@ export default function Customers() {
             onChange={(e) => setPhone(e.target.value)}
             className={`${inputClass} min-w-40 flex-1`}
           />
-          <button className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
-            + Add customer
+          <button
+            disabled={addingCustomer}
+            className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-40"
+          >
+            {addingCustomer ? "Adding…" : "+ Add customer"}
           </button>
+          {formError && (
+            <p className="w-full text-sm font-medium text-red-600">{formError}</p>
+          )}
         </form>
 
         <div className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
@@ -92,7 +134,10 @@ export default function Customers() {
               return (
                 <li key={c.id}>
                   <button
-                    onClick={() => setSelected(c)}
+                    onClick={() => {
+                      setSelected(c);
+                      setPayError(null);
+                    }}
                     className={`flex w-full items-center justify-between px-4 py-3 text-left text-sm hover:bg-slate-50 ${
                       selected?.id === c.id ? "bg-brand-50" : ""
                     }`}
@@ -105,10 +150,16 @@ export default function Customers() {
                       className={
                         balance > 0
                           ? "rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-700"
-                          : "rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-700"
+                          : balance < 0
+                            ? "rounded-full bg-red-100 px-2 py-0.5 font-semibold text-red-700"
+                            : "rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-700"
                       }
                     >
-                      {balance > 0 ? `${rs(balance)} udhaar` : "Clear"}
+                      {balance > 0
+                        ? `${rs(balance)} udhaar`
+                        : balance < 0
+                          ? `${rs(balance)} overpaid`
+                          : "Clear"}
                     </span>
                   </button>
                 </li>
@@ -133,8 +184,12 @@ export default function Customers() {
             <h2 className="font-bold text-slate-900">{selected.name}</h2>
             <p className="text-sm text-slate-500">{selected.phone}</p>
             <p className="mt-2 text-lg font-bold">
-              Balance:{" "}
-              {rs(customerBalance(selected, state.sales, state.payments))}
+              Balance: {rs(selectedBalance)}
+              {selectedBalance < 0 && (
+                <span className="ml-2 text-sm font-semibold text-red-600">
+                  (overpaid)
+                </span>
+              )}
             </p>
 
             <form onSubmit={submitPayment} className="mt-4 flex flex-wrap gap-2">
@@ -153,9 +208,15 @@ export default function Customers() {
                 onChange={(e) => setPayNote(e.target.value)}
                 className={`${inputClass} min-w-32 flex-1`}
               />
-              <button className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
-                Record payment
+              <button
+                disabled={recordingPayment}
+                className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-40"
+              >
+                {recordingPayment ? "Saving…" : "Record payment"}
               </button>
+              {payError && (
+                <p className="w-full text-sm font-medium text-red-600">{payError}</p>
+              )}
             </form>
 
             <h3 className="mt-6 font-semibold text-slate-900">Khata history</h3>
