@@ -6,9 +6,6 @@ and customer credit in notebooks.
 
 **Live demo:** https://shop-inventory-billing-system.vercel.app
 
-> 📸 **Screenshots:** coming soon — add dashboard and billing screenshots here
-> after deploying (tip: `docs/screenshot-dashboard.png`).
-
 ## Features
 
 - **Admin / Cashier roles** — Cashier can bill and manage udhaar, but cannot
@@ -27,15 +24,17 @@ and customer credit in notebooks.
 - **Reports (Admin)** — today / last 7 days / this month sales and estimated
   profit, best-selling products, low-stock list.
 - **Two data modes** — runs instantly in **demo mode** (seeded kiryana data in
-  `localStorage`), or fully connected to **Supabase** (see below). A badge in
-  the header always shows which mode you are in.
+  `localStorage`), or fully connected to **Supabase** — the live demo above
+  is already connected. A badge in the header always shows which mode you
+  are in.
 
 ## Tech stack
 
 - **Next.js** (App Router) + **TypeScript**
 - **Tailwind CSS**
-- **Supabase** (Postgres database + Row Level Security + an atomic
-  `complete_sale` RPC that inserts the sale and decrements stock together)
+- **Supabase** (Postgres database + Row Level Security + atomic
+  `complete_sale` / `record_payment` RPCs for race-safe billing
+  and udhaar payments)
 
 ## Run locally (demo mode — no setup)
 
@@ -49,32 +48,7 @@ shop is pre-loaded with demo data: 15 kiryana products with PKR prices,
 5 customers, past cash/udhaar sales. Your changes are saved in the browser
 (`localStorage`); use **Reset demo data** in the header to start fresh.
 
-## Connect the Supabase database
-
-1. Create a free project at [supabase.com](https://supabase.com).
-2. In your project, open **SQL Editor → New query**, paste the contents of
-   [`supabase/schema.sql`](supabase/schema.sql) and click **Run**.
-   (Creates tables, Row Level Security policies, and the `complete_sale`
-   + `record_payment` functions.)
-   Already have an older database? Run
-   [`supabase/migration-famous-bugs.sql`](supabase/migration-famous-bugs.sql)
-   instead — once, before deploying the updated app.
-3. New query again: paste [`supabase/seed.sql`](supabase/seed.sql) and **Run**.
-   (Inserts the demo shop, 15 products, 5 customers and past sales.)
-4. Go to **Project Settings → API** and copy the **Project URL** and the
-   **anon public** key.
-5. In this project folder, copy `.env.example` to `.env.local` and fill in:
-
-   ```bash
-   NEXT_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
-   NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-public-key
-   ```
-
-6. Restart the dev server (`npm run dev`). The header badge now shows
-   **● Supabase connected**, and every operation — products, billing,
-   customers, udhaar payments, reports — reads and writes your database.
-
-### ⚠️ Security note (important)
+## ⚠️ Security note (important)
 
 The included RLS policies intentionally let the public **anon** key access
 this demo shop's data so the app works without login — perfect for learning
@@ -90,7 +64,7 @@ variables — it bypasses all security.
 1. Push this repo to GitHub.
 2. Import it at [vercel.com/new](https://vercel.com/new).
 3. In **Environment Variables**, add `NEXT_PUBLIC_SUPABASE_URL` and
-   `NEXT_PUBLIC_SUPABASE_ANON_KEY` (same values as `.env.local`) if you want
+   `NEXT_PUBLIC_SUPABASE_ANON_KEY` from your Supabase project if you want
    the live site connected to Supabase — or skip them to deploy the demo.
 4. Deploy. Every push to `main` redeploys automatically.
 
