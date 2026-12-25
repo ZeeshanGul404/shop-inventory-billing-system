@@ -2,10 +2,18 @@
 @tailwind components;
 @tailwind utilities;
 
+html,
 body {
-  @apply bg-slate-100 text-slate-900 antialiased;
   overflow-x: hidden;
 }
+
+body {
+  @apply bg-slate-100 text-slate-900 antialiased;
+}
+
+/* Long unbreakable names (e.g. "AAAA…") must not force layout wider:
+   overflow-wrap:anywhere (unlike break-word) also shrinks the
+   min-content size, so flex/grid parents can actually narrow. */
 
 /* Printing: show only the receipt card. */
 @media print {
