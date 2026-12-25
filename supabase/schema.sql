@@ -42,12 +42,18 @@ create table public.products (
   name text not null,
   category text,
   cost_price numeric(12, 2) not null default 0 check (cost_price >= 0),
-  sale_price numeric(12, 2) not null default 0 check (sale_price >= 0),
+  sale_price numeric(12, 2) not null check (sale_price > 0),
   stock int not null default 0 check (stock >= 0),
   unit text not null default 'piece',
   low_stock_limit int not null default 5 check (low_stock_limit >= 0),
   created_at timestamptz not null default now()
 );
+
+-- One product name per shop (case-insensitive), so billing/khata
+-- dropdowns never show confusing duplicates. NOTE: if adding these
+-- indexes to an existing database, delete duplicate rows first.
+create unique index products_shop_name_unique
+  on public.products (shop_id, lower(btrim(name)));
 
 create table public.customers (
   id uuid primary key default gen_random_uuid(),
@@ -56,6 +62,9 @@ create table public.customers (
   phone text,
   created_at timestamptz not null default now()
 );
+
+create unique index customers_shop_name_unique
+  on public.customers (shop_id, lower(btrim(name)));
 
 create table public.sales (
   id uuid primary key default gen_random_uuid(),
@@ -119,14 +128,26 @@ declare
   v_product public.products%rowtype;
   v_qty int;
 begin
+  if p_items is null or jsonb_array_length(p_items) = 0 then
+    raise exception 'Sale needs at least one item';
+  end if;
   if p_payment_type = 'udhaar' and p_customer_id is null then
     raise exception 'Udhaar sale needs a customer';
+  end if;
+  if p_customer_id is not null and not exists (
+    select 1 from public.customers
+     where id = p_customer_id and shop_id = p_shop_id
+  ) then
+    raise exception 'Customer not found in this shop';
   end if;
 
   -- First pass: check stock and calculate the subtotal from DB prices.
   for v_item in select * from jsonb_array_elements(p_items)
   loop
     v_qty := (v_item ->> 'quantity')::int;
+    if v_qty is null or v_qty <= 0 then
+      raise exception 'Quantity must be above 0';
+    end if;
     select * into v_product
       from public.products
      where id = (v_item ->> 'product_id')::uuid
@@ -142,14 +163,26 @@ begin
     v_subtotal := v_subtotal + v_product.sale_price * v_qty;
   end loop;
 
-  v_total := greatest(0, v_subtotal - coalesce(p_discount, 0));
+  -- Stored discount is capped at the subtotal, same as the app shows.
+  p_discount := least(greatest(0, coalesce(p_discount, 0)), v_subtotal);
+  v_total := v_subtotal - p_discount;
+
+  if p_payment_type = 'cash' then
+    if p_cash_received is null then
+      raise exception 'Enter the cash received';
+    end if;
+    if p_cash_received < v_total then
+      raise exception 'Cash received is less than the total';
+    end if;
+  end if;
 
   insert into public.sales (
     shop_id, customer_id, subtotal, discount, total,
     payment_type, cash_received, change_given, sold_by
   ) values (
     p_shop_id, p_customer_id, v_subtotal, coalesce(p_discount, 0), v_total,
-    p_payment_type, p_cash_received,
+    p_payment_type,
+    case when p_payment_type = 'cash' then p_cash_received else null end,
     case when p_cash_received is null then null
          else greatest(0, p_cash_received - v_total) end,
     p_sold_by
@@ -212,6 +245,9 @@ create policy "own profile" on public.profiles
 grant execute on function public.complete_sale(uuid, uuid, jsonb, numeric, text, numeric, text)
   to anon, authenticated;
 
--- Newer Supabase projects do not auto-grant table access to the Data API
--- roles, so grant it explicitly for the demo tables (profiles excluded).
-grant select, insert, update, delete on public.shops, public.products, public.customers, public.sales, public.sale_items, public.udhaar_payments to anon, authenticated;
+-- Table grants for the demo policies above (newer Supabase projects do not
+-- auto-grant table access; profiles stays locked down).
+grant select, insert, update, delete on
+  public.shops, public.products, public.customers,
+  public.sales, public.sale_items, public.udhaar_payments
+  to anon, authenticated;
