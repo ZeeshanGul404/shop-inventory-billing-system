@@ -2,6 +2,7 @@
 
 // Printable receipt. Print CSS in app/globals.css shows only this card.
 
+import { useEffect } from "react";
 import { formatDate, rs } from "@/lib/format";
 import { useShop } from "@/lib/ShopContext";
 import type { Sale } from "@/lib/types";
@@ -15,15 +16,36 @@ export default function Receipt({
 }) {
   const { state } = useShop();
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="max-h-[90vh] w-full max-w-sm overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Receipt"
+        className="max-h-[90vh] w-full max-w-sm overflow-y-auto rounded-2xl bg-white p-6 shadow-xl"
+      >
         <div id="receipt-print-area">
           <div className="text-center">
             <h2 className="text-xl font-bold">{state.shop.name}</h2>
             <p className="text-sm text-slate-500">{state.shop.address}</p>
             <p className="text-sm text-slate-500">{state.shop.phone}</p>
             <p className="mt-2 text-xs text-slate-400">{formatDate(sale.createdAt)}</p>
+            <p className="text-xs text-slate-400">
+              Bill #{sale.id.slice(0, 8).toUpperCase()}
+            </p>
           </div>
 
           <div className="my-4 border-t border-dashed border-slate-300" />
@@ -70,6 +92,10 @@ export default function Receipt({
                   ? `Udhaar (${sale.customerName ?? "customer"})`
                   : "Cash"}
               </dd>
+            </div>
+            <div className="flex justify-between">
+              <dt>Sold by</dt>
+              <dd className="capitalize">{sale.soldBy}</dd>
             </div>
             {sale.cashReceived != null && (
               <>

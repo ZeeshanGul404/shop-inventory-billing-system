@@ -1,6 +1,6 @@
 "use client";
 
-import { customerBalance, formatDate, isToday, rs } from "@/lib/format";
+import { byName, customerBalance, formatDate, isToday, pluralUnit, rs } from "@/lib/format";
 import { useShop } from "@/lib/ShopContext";
 
 function StatCard({ label, value, hint }: { label: string; value: string; hint?: string }) {
@@ -17,7 +17,10 @@ export default function Dashboard() {
   const { state, role } = useShop();
   const todaySales = state.sales.filter((s) => isToday(s.createdAt));
   const todayTotal = todaySales.reduce((sum, s) => sum + s.total, 0);
-  const lowStock = state.products.filter((p) => p.stock <= p.lowStockLimit);
+  // Out-of-stock first, then lowest stock; name breaks ties.
+  const lowStock = state.products
+    .filter((p) => p.stock <= p.lowStockLimit)
+    .sort((a, b) => a.stock - b.stock || byName(a, b));
   const pendingUdhaar = state.customers.reduce(
     (sum, c) => sum + Math.max(0, customerBalance(c, state.sales, state.payments)),
     0
@@ -61,7 +64,9 @@ export default function Dashboard() {
                         : "rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-700"
                     }
                   >
-                    {p.stock === 0 ? "Out of stock" : `${p.stock} ${p.unit} left`}
+                    {p.stock === 0
+                      ? "Out of stock"
+                      : `${p.stock} ${pluralUnit(p.stock, p.unit)} left`}
                   </span>
                 </li>
               ))}

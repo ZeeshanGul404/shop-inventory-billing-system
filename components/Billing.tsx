@@ -2,14 +2,16 @@
 
 // POS billing: tap products to build a cart, then take cash or udhaar.
 
-import { useMemo, useState } from "react";
-import { rs } from "@/lib/format";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { byName, MAX_AMOUNT, pluralUnit, roundMoney, rs } from "@/lib/format";
 import { useShop } from "@/lib/ShopContext";
 import type { CartLine, PaymentType, Product, Sale } from "@/lib/types";
 import Receipt from "./Receipt";
 
+const CART_KEY = "shop-inventory-billing-system-cart";
+
 export default function Billing() {
-  const { state, createSale } = useShop();
+  const { state, createSale, loading } = useShop();
   const [search, setSearch] = useState("");
   const [cart, setCart] = useState<CartLine[]>([]);
   const [discountValue, setDiscountValue] = useState("");
@@ -21,9 +23,14 @@ export default function Billing() {
   const [receipt, setReceipt] = useState<Sale | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const visible = state.products.filter((p) =>
-    p.name.toLowerCase().includes(search.toLowerCase())
-  );
+  const query = search.trim().toLowerCase();
+  const visible = state.products
+    .filter(
+      (p) =>
+        p.name.toLowerCase().includes(query) ||
+        p.category.toLowerCase().includes(query)
+    )
+    .sort(byName);
 
   const subtotal = cart.reduce(
     (sum, line) => sum + line.product.salePrice * line.quantity,
@@ -33,20 +40,87 @@ export default function Billing() {
   // negative) so what the cashier sees matches what gets saved.
   const rawDiscount =
     discountType === "percent"
-      ? Math.round(
+      ? roundMoney(
           (subtotal *
             Math.min(100, Math.max(0, Number(discountValue) || 0))) /
             100
         )
       : Math.max(0, Number(discountValue) || 0);
-  const discount = Math.min(rawDiscount, subtotal);
-  const total = subtotal - discount;
-  const change = (Number(cashReceived) || 0) - total;
+  const discount = roundMoney(Math.min(rawDiscount, subtotal));
+  const total = roundMoney(subtotal - discount);
+  const change = roundMoney((Number(cashReceived) || 0) - total);
 
   const customer = useMemo(
     () => state.customers.find((c) => c.id === customerId) ?? null,
     [state.customers, customerId]
   );
+
+  // Persist the cart so a refresh or tab switch doesn't lose the bill.
+  // Only product ids + quantities are stored; prices/stock always come
+  // from current data when restored.
+  const cartRestored = useRef(false);
+  useEffect(() => {
+    if (loading || cartRestored.current) return;
+    cartRestored.current = true;
+    try {
+      const saved = window.localStorage.getItem(CART_KEY);
+      if (!saved) return;
+      const lines = JSON.parse(saved) as { productId: string; quantity: number }[];
+      if (!Array.isArray(lines)) return;
+      const restored: CartLine[] = [];
+      for (const line of lines) {
+        const product = state.products.find((p) => p.id === line.productId);
+        if (!product || product.stock === 0) continue;
+        const quantity = Math.min(
+          Math.floor(Number(line.quantity) || 0),
+          product.stock
+        );
+        if (quantity > 0) restored.push({ product, quantity });
+      }
+      if (restored.length > 0) setCart(restored);
+    } catch {
+      // Corrupt saved cart: start with an empty bill.
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading]);
+
+  useEffect(() => {
+    if (!cartRestored.current) return;
+    try {
+      window.localStorage.setItem(
+        CART_KEY,
+        JSON.stringify(
+          cart.map((l) => ({ productId: l.product.id, quantity: l.quantity }))
+        )
+      );
+    } catch {
+      // Storage unavailable: cart just won't persist.
+    }
+  }, [cart]);
+
+  // Keep cart lines in sync with current products: if a price/stock was
+  // edited (or sold elsewhere, or the product deleted) after adding, the
+  // bill must use today's price and never exceed today's stock.
+  useEffect(() => {
+    if (!cartRestored.current) return;
+    setCart((prev) => {
+      let changed = false;
+      const next: CartLine[] = [];
+      for (const line of prev) {
+        const product = state.products.find((p) => p.id === line.product.id);
+        if (!product || product.stock === 0) {
+          changed = true;
+          continue;
+        }
+        const quantity = Math.min(line.quantity, product.stock);
+        if (product !== line.product || quantity !== line.quantity) {
+          changed = true;
+        }
+        next.push({ product, quantity });
+      }
+      return changed ? next : prev;
+    });
+  }, [state.products]);
 
   function addToCart(product: Product) {
     setError(null);
@@ -54,7 +128,7 @@ export default function Billing() {
     if (line) {
       if (line.quantity >= product.stock) {
         return setError(
-          `Only ${product.stock} ${product.unit} of ${product.name} in stock.`
+          `Only ${product.stock} ${pluralUnit(product.stock, product.unit)} of ${product.name} in stock.`
         );
       }
       setCart(
@@ -79,6 +153,14 @@ export default function Billing() {
   }
 
   function setQuantity(productId: string, quantity: number) {
+    const line = cart.find((l) => l.product.id === productId);
+    if (line && quantity > line.product.stock) {
+      setError(
+        `Only ${line.product.stock} ${pluralUnit(line.product.stock, line.product.unit)} of ${line.product.name} in stock.`
+      );
+    } else {
+      setError(null);
+    }
     const next = cart
       .map((l) => {
         if (l.product.id !== productId) return l;
@@ -102,11 +184,18 @@ export default function Billing() {
   }
 
   async function completeSale() {
+    if (busy) return;
     setError(null);
     if (cart.length === 0) return setError("Add at least one product to the bill.");
     if (paymentType === "udhaar" && !customer)
       return setError("Select a customer for udhaar.");
-    if (paymentType === "cash" && cashReceived !== "" && Number(cashReceived) < total)
+    if (discountType === "rs" && Number(discountValue) > MAX_AMOUNT)
+      return setError(`Discount cannot be more than ${rs(MAX_AMOUNT)}.`);
+    if (paymentType === "cash" && Number(cashReceived) > MAX_AMOUNT)
+      return setError(`Cash received cannot be more than ${rs(MAX_AMOUNT)}.`);
+    if (paymentType === "cash" && cashReceived.trim() === "")
+      return setError(`Enter the cash received (total is ${rs(total)}).`);
+    if (paymentType === "cash" && Number(cashReceived) < total - 0.001)
       return setError("Cash received is less than the total.");
 
     setBusy(true);
@@ -131,9 +220,11 @@ export default function Billing() {
       setReceipt(sale);
       clearCart();
       setPaymentType("cash");
-    } catch {
+    } catch (err) {
       setError(
-        "Sale could not be saved — your cart is kept. Check stock and try again."
+        err instanceof Error
+          ? err.message
+          : "Sale could not be saved — your cart is kept. Check stock and try again."
       );
     } finally {
       setBusy(false);
@@ -151,6 +242,7 @@ export default function Billing() {
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search products to add…"
+          aria-label="Search products to add"
           className="mb-4 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
         />
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -164,7 +256,9 @@ export default function Billing() {
               <span className="block font-semibold text-slate-900">{p.name}</span>
               <span className="mt-1 block text-sm text-brand-700">{rs(p.salePrice)}</span>
               <span className="mt-1 block text-xs text-slate-400">
-                {p.stock === 0 ? "Out of stock" : `${p.stock} ${p.unit} in stock`}
+                {p.stock === 0
+                  ? "Out of stock"
+                  : `${p.stock} ${pluralUnit(p.stock, p.unit)} in stock`}
               </span>
             </button>
           ))}
@@ -202,6 +296,8 @@ export default function Billing() {
                 <div className="mt-2 flex items-center gap-2">
                   <button
                     onClick={() => setQuantity(line.product.id, line.quantity - 1)}
+                    aria-label={`Remove one ${line.product.name}`}
+                    title={`Remove one ${line.product.name}`}
                     className="h-7 w-7 rounded bg-slate-100 font-bold hover:bg-slate-200"
                   >
                     −
@@ -209,6 +305,8 @@ export default function Billing() {
                   <span className="min-w-8 text-center">{line.quantity}</span>
                   <button
                     onClick={() => setQuantity(line.product.id, line.quantity + 1)}
+                    aria-label={`Add one more ${line.product.name}`}
+                    title={`Add one more ${line.product.name}`}
                     className="h-7 w-7 rounded bg-slate-100 font-bold hover:bg-slate-200"
                   >
                     +
@@ -223,19 +321,28 @@ export default function Billing() {
         )}
 
         <div className="mt-4 space-y-3 border-t border-slate-100 pt-4 text-sm">
-          <div className="flex gap-2">
-            <input
-              type="number"
-              min="0"
-              placeholder="Discount"
-              value={discountValue}
-              onChange={(e) => setDiscountValue(e.target.value)}
-              className={inputClass}
-            />
+          <div className="flex items-end gap-2">
+            <label className="flex-1">
+              <span className="mb-1 block text-xs font-medium text-slate-500">
+                Discount
+              </span>
+              <input
+                type="number"
+                min="0"
+                max={discountType === "percent" ? 100 : MAX_AMOUNT}
+                step="0.01"
+                inputMode="decimal"
+                placeholder="Discount"
+                value={discountValue}
+                onChange={(e) => setDiscountValue(e.target.value)}
+                className={inputClass}
+              />
+            </label>
             <select
               value={discountType}
               onChange={(e) => setDiscountType(e.target.value as "rs" | "percent")}
-              className="rounded-lg border border-slate-300 px-2 text-sm"
+              aria-label="Discount type"
+              className="rounded-lg border border-slate-300 px-2 py-2 text-sm"
             >
               <option value="rs">Rs.</option>
               <option value="percent">%</option>
@@ -259,29 +366,42 @@ export default function Billing() {
           </div>
 
           {paymentType === "udhaar" && (
-            <select
-              value={customerId}
-              onChange={(e) => setCustomerId(e.target.value)}
-              className={inputClass}
-            >
-              <option value="">Select customer for udhaar…</option>
-              {state.customers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({c.phone})
-                </option>
-              ))}
-            </select>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-slate-500">
+                Customer (udhaar khata)
+              </span>
+              <select
+                value={customerId}
+                onChange={(e) => setCustomerId(e.target.value)}
+                className={inputClass}
+              >
+                <option value="">Select customer for udhaar…</option>
+                {[...state.customers].sort(byName).map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.phone ? `${c.name} (${c.phone})` : c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
 
           {paymentType === "cash" && (
-            <input
-              type="number"
-              min="0"
-              placeholder="Cash received (Rs.)"
-              value={cashReceived}
-              onChange={(e) => setCashReceived(e.target.value)}
-              className={inputClass}
-            />
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-slate-500">
+                Cash received (Rs.)
+              </span>
+              <input
+                type="number"
+                min="0"
+                max={MAX_AMOUNT}
+                step="0.01"
+                inputMode="decimal"
+                placeholder="Cash received (Rs.)"
+                value={cashReceived}
+                onChange={(e) => setCashReceived(e.target.value)}
+                className={inputClass}
+              />
+            </label>
           )}
 
           <dl className="space-y-1">
@@ -308,6 +428,12 @@ export default function Billing() {
               </div>
             )}
           </dl>
+
+          {cart.length > 0 && subtotal > 0 && discount > 0 && total === 0 && (
+            <p className="font-medium text-amber-600">
+              ⚠️ Total is Rs. 0 — free bill
+            </p>
+          )}
 
           {error && <p className="font-medium text-red-600">{error}</p>}
 

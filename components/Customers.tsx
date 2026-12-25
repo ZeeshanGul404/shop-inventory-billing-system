@@ -3,7 +3,7 @@
 // Customers & Udhaar Khata: who owes what, their history, record payments.
 
 import { useState } from "react";
-import { customerBalance, formatDate, rs } from "@/lib/format";
+import { byName, customerBalance, formatDate, MAX_AMOUNT, phoneError, rs } from "@/lib/format";
 import { useShop } from "@/lib/ShopContext";
 import type { Customer } from "@/lib/types";
 
@@ -16,8 +16,18 @@ export default function Customers() {
   const [payNote, setPayNote] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [payError, setPayError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
   const [addingCustomer, setAddingCustomer] = useState(false);
   const [recordingPayment, setRecordingPayment] = useState(false);
+
+  const query = search.trim().toLowerCase();
+  const visibleCustomers = state.customers
+    .filter(
+      (c) =>
+        c.name.toLowerCase().includes(query) ||
+        c.phone.toLowerCase().includes(query)
+    )
+    .sort(byName);
 
   const selectedBalance = selected
     ? customerBalance(selected, state.sales, state.payments)
@@ -30,6 +40,8 @@ export default function Customers() {
     e.preventDefault();
     if (addingCustomer) return;
     if (!name.trim()) return setFormError("Customer name is required.");
+    const badPhone = phoneError(phone);
+    if (badPhone) return setFormError(badPhone);
     setFormError(null);
     setAddingCustomer(true);
     try {
@@ -50,10 +62,13 @@ export default function Customers() {
     if (!selected || recordingPayment) return;
     const amount = Number(payAmount);
     if (!(amount > 0)) return setPayError("Enter a payment amount above Rs. 0.");
+    if (amount > MAX_AMOUNT) {
+      return setPayError(`Payment cannot be more than ${rs(MAX_AMOUNT)}.`);
+    }
     if (selectedBalance <= 0) {
       return setPayError(`${selected.name} has no udhaar balance to pay.`);
     }
-    if (amount > selectedBalance) {
+    if (amount > selectedBalance + 0.001) {
       return setPayError(
         `Payment is more than the udhaar balance. ${selected.name} owes ${rs(selectedBalance)}.`
       );
@@ -103,19 +118,38 @@ export default function Customers() {
           onSubmit={submitCustomer}
           className="flex flex-wrap gap-2 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200"
         >
-          <input
-            required
-            placeholder="Customer name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className={`${inputClass} min-w-40 flex-1`}
-          />
-          <input
-            placeholder="Phone (03xx-xxxxxxx)"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            className={`${inputClass} min-w-40 flex-1`}
-          />
+          <label className="min-w-40 flex-1">
+            <span className="mb-1 block text-xs font-medium text-slate-500">
+              Customer name
+            </span>
+            <input
+              required
+              placeholder="Customer name"
+              autoComplete="name"
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                setFormError(null);
+              }}
+              className={`${inputClass} w-full`}
+            />
+          </label>
+          <label className="min-w-40 flex-1">
+            <span className="mb-1 block text-xs font-medium text-slate-500">
+              Phone
+            </span>
+            <input
+              type="tel"
+              placeholder="Phone (03xx-xxxxxxx)"
+              autoComplete="tel"
+              value={phone}
+              onChange={(e) => {
+                setPhone(e.target.value);
+                setFormError(null);
+              }}
+              className={`${inputClass} w-full`}
+            />
+          </label>
           <button
             disabled={addingCustomer}
             className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-40"
@@ -127,9 +161,17 @@ export default function Customers() {
           )}
         </form>
 
+        <input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search customers by name or phone…"
+          aria-label="Search customers"
+          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand-500 focus:outline-none"
+        />
+
         <div className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-slate-200">
           <ul className="divide-y divide-slate-100">
-            {state.customers.map((c) => {
+            {visibleCustomers.map((c) => {
               const balance = customerBalance(c, state.sales, state.payments);
               return (
                 <li key={c.id}>
@@ -165,9 +207,11 @@ export default function Customers() {
                 </li>
               );
             })}
-            {state.customers.length === 0 && (
+            {visibleCustomers.length === 0 && (
               <li className="px-4 py-6 text-center text-sm text-slate-400">
-                No customers yet.
+                {state.customers.length === 0
+                  ? "No customers yet."
+                  : "No customers found."}
               </li>
             )}
           </ul>
@@ -192,22 +236,38 @@ export default function Customers() {
               )}
             </p>
 
-            <form onSubmit={submitPayment} className="mt-4 flex flex-wrap gap-2">
-              <input
-                type="number"
-                min="1"
-                required
-                placeholder="Payment amount (Rs.)"
-                value={payAmount}
-                onChange={(e) => setPayAmount(e.target.value)}
-                className={`${inputClass} min-w-36 flex-1`}
-              />
-              <input
-                placeholder="Note (optional)"
-                value={payNote}
-                onChange={(e) => setPayNote(e.target.value)}
-                className={`${inputClass} min-w-32 flex-1`}
-              />
+            <form onSubmit={submitPayment} className="mt-4 flex flex-wrap items-end gap-2">
+              <label className="min-w-36 flex-1">
+                <span className="mb-1 block text-xs font-medium text-slate-500">
+                  Payment amount (Rs.)
+                </span>
+                <input
+                  type="number"
+                  min="0.01"
+                  max={MAX_AMOUNT}
+                  step="0.01"
+                  inputMode="decimal"
+                  required
+                  placeholder="Payment amount (Rs.)"
+                  value={payAmount}
+                  onChange={(e) => {
+                    setPayAmount(e.target.value);
+                    setPayError(null);
+                  }}
+                  className={`${inputClass} w-full`}
+                />
+              </label>
+              <label className="min-w-32 flex-1">
+                <span className="mb-1 block text-xs font-medium text-slate-500">
+                  Note (optional)
+                </span>
+                <input
+                  placeholder="Note (optional)"
+                  value={payNote}
+                  onChange={(e) => setPayNote(e.target.value)}
+                  className={`${inputClass} w-full`}
+                />
+              </label>
               <button
                 disabled={recordingPayment}
                 className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-40"

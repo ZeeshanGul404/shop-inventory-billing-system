@@ -2,7 +2,7 @@
 
 // App shell: header (shop name, mode indicator, role switcher) + tabs.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useShop } from "@/lib/ShopContext";
 import type { Role } from "@/lib/types";
 import Billing from "./Billing";
@@ -24,12 +24,38 @@ const TABS = [
 type TabId = (typeof TABS)[number]["id"];
 
 export default function ShopApp() {
-  const { state, role, setRole, mode, connected, loading, syncError, resetDemo } = useShop();
+  const { state, role, setRole, mode, connected, loading, syncError, clearSyncError, resetDemo } = useShop();
   const [tab, setTab] = useState<TabId>("dashboard");
 
   // Cashier never sees the Reports tab.
   const visibleTabs = TABS.filter((t) => role === "admin" || t.id !== "reports");
   const activeTab = visibleTabs.some((t) => t.id === tab) ? tab : "dashboard";
+
+  // Hash-based tabs (#billing, #products, …): clicking a tab updates the
+  // hash, refresh restores the tab from the hash, and Back/Forward switch
+  // tabs instead of leaving the app.
+  useEffect(() => {
+    const fromHash = () => {
+      const id = window.location.hash.replace("#", "") as TabId;
+      setTab(TABS.some((t) => t.id === id) ? id : "dashboard");
+    };
+    fromHash();
+    window.addEventListener("hashchange", fromHash);
+    return () => window.removeEventListener("hashchange", fromHash);
+  }, []);
+
+  // Cashier landing on #reports falls back to the dashboard.
+  useEffect(() => {
+    if (role !== "admin" && tab === "reports") {
+      window.history.replaceState(null, "", "#dashboard");
+      setTab("dashboard");
+    }
+  }, [role, tab]);
+
+  function selectTab(id: TabId) {
+    setTab(id);
+    if (window.location.hash !== `#${id}`) window.location.hash = id;
+  }
 
   return (
     <div className="min-h-screen bg-slate-100">
@@ -76,6 +102,7 @@ export default function ShopApp() {
               <button
                 key={r}
                 onClick={() => setRole(r)}
+                aria-pressed={role === r}
                 className={
                   role === r
                     ? "bg-brand-600 px-3 py-1.5 text-sm font-semibold capitalize"
@@ -104,7 +131,8 @@ export default function ShopApp() {
           {visibleTabs.map((t) => (
             <button
               key={t.id}
-              onClick={() => setTab(t.id)}
+              onClick={() => selectTab(t.id)}
+              aria-current={activeTab === t.id ? "page" : undefined}
               className={
                 activeTab === t.id
                   ? "whitespace-nowrap rounded-lg bg-white px-3 py-1.5 text-sm font-semibold text-slate-900"
@@ -118,14 +146,38 @@ export default function ShopApp() {
       </header>
 
       {syncError && (
-        <div className="bg-red-50 px-4 py-3 text-center text-sm font-medium text-red-700 print:hidden">
-          ⚠️ {syncError}
+        <div className="flex items-center justify-center gap-3 bg-red-50 px-4 py-3 text-center text-sm font-medium text-red-700 print:hidden">
+          <span>⚠️ {syncError}</span>
+          <button
+            onClick={clearSyncError}
+            aria-label="Dismiss error"
+            title="Dismiss"
+            className="rounded px-1 font-bold leading-none hover:bg-red-100"
+          >
+            ×
+          </button>
         </div>
       )}
 
       <main className="mx-auto max-w-6xl px-4 py-6">
         {loading ? (
           <p className="py-16 text-center text-slate-500">Loading shop…</p>
+        ) : mode === "supabase" && !connected ? (
+          <div className="mx-auto max-w-md rounded-2xl bg-white p-6 text-center shadow-sm ring-1 ring-slate-200">
+            <p className="font-bold text-slate-900">
+              Could not load your shop from Supabase
+            </p>
+            <p className="mt-2 text-sm text-slate-500">
+              Your saved data is safe in the database — this is only a
+              connection problem. Check your internet, then try again.
+            </p>
+            <button
+              onClick={() => window.location.reload()}
+              className="mt-4 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700"
+            >
+              Try again
+            </button>
+          </div>
         ) : (
           <>
             {activeTab === "dashboard" && <Dashboard />}

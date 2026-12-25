@@ -2,7 +2,7 @@
 
 // Admin-only reports: sales + estimated profit, best sellers, low stock.
 
-import { daysAgo, isThisMonth, isToday, rs, saleProfit } from "@/lib/format";
+import { byName, daysAgo, isThisMonth, isToday, pluralUnit, roundMoney, rs, saleProfit } from "@/lib/format";
 import { useShop } from "@/lib/ShopContext";
 import type { Sale } from "@/lib/types";
 
@@ -34,6 +34,10 @@ export default function Reports() {
   // Best sellers by quantity across all sales.
   const byProduct = new Map<string, { name: string; qty: number; revenue: number }>();
   for (const sale of state.sales) {
+    // Allocate the sale's discount across its items: revenue reflects
+    // what was actually received (a Rs. 20 item sold for Rs. 17 after
+    // discount counts as Rs. 17), matching saleProfit's total − cost.
+    const scale = sale.subtotal > 0 ? sale.total / sale.subtotal : 0;
     for (const item of sale.items) {
       const entry = byProduct.get(item.productName) ?? {
         name: item.productName,
@@ -41,16 +45,20 @@ export default function Reports() {
         revenue: 0,
       };
       entry.qty += item.quantity;
-      entry.revenue += item.salePrice * item.quantity;
+      entry.revenue += item.salePrice * item.quantity * scale;
       byProduct.set(item.productName, entry);
     }
   }
   const bestSellers = Array.from(byProduct.values())
+    .map((p) => ({ ...p, revenue: roundMoney(p.revenue) }))
     .sort((a, b) => b.qty - a.qty)
     .slice(0, 5);
   const maxQty = bestSellers[0]?.qty ?? 1;
 
-  const lowStock = state.products.filter((p) => p.stock <= p.lowStockLimit);
+  // Out-of-stock first, then lowest stock; name breaks ties.
+  const lowStock = state.products
+    .filter((p) => p.stock <= p.lowStockLimit)
+    .sort((a, b) => a.stock - b.stock || byName(a, b));
 
   return (
     <div className="space-y-6">
@@ -112,7 +120,7 @@ export default function Reports() {
                 <li key={p.id} className="flex justify-between py-2">
                   <span>{p.name}</span>
                   <span className="font-semibold text-amber-700">
-                    {p.stock} {p.unit} left (limit {p.lowStockLimit})
+                    {p.stock} {pluralUnit(p.stock, p.unit)} left (limit {p.lowStockLimit})
                   </span>
                 </li>
               ))}
